@@ -1,0 +1,2242 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="neon">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title id="app-doc-title">SIP Console</title>
+<link rel="manifest" href="manifest.json" id="app-manifest">
+<meta name="theme-color" content="#050d24">
+<meta name="color-scheme" content="dark light">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SIP Console" id="app-apple-title">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" id="app-favicon">
+<link rel="apple-touch-icon" href="icon-180.png" id="app-apple-icon">
+<script>
+/* ===== Installable app: the installed app's name follows the "App name" setting ===== */
+(function(){
+  var DEFAULT_NAME='SIP Console';
+  window.SIP_DEFAULT_NAME=DEFAULT_NAME;
+  var lastName=null;
+  // manifest.json?n=<name>: sw.js answers with the same manifest but with this name (plain manifest.json is the fallback)
+  window.sipSetManifest=function(name){
+    try{
+      if(name===lastName) return; lastName=name;
+      var l=document.getElementById('app-manifest');
+      if(l) l.href = (name===DEFAULT_NAME) ? 'manifest.json' : 'manifest.json?n='+encodeURIComponent(name);
+    }catch(e){ console.warn('manifest update failed',e); }
+  };
+  var n=null; try{ n=localStorage.getItem('sipAppName'); }catch(e){}
+  n=(n||'').trim()||DEFAULT_NAME;
+  document.title=n;
+  var t=document.getElementById('app-apple-title'); if(t) t.setAttribute('content',n);
+  window.sipSetManifest(n);
+  window.addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); window.__sipInstallEvt=e; window.dispatchEvent(new Event('sip-install-ready')); });
+  window.addEventListener('appinstalled',function(){ window.__sipInstallEvt=null; window.dispatchEvent(new Event('sip-installed')); });
+})();
+</script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<style>
+/* ===================== THEME VARIABLE SETS ===================== */
+:root, :root[data-theme="light"]{
+  --bg:#f1f4f9; --card:#ffffff; --soft:#eff3f8; --border:#e6ebf2;
+  --ink:#0d1626; --muted:#5f6b80; --faint:#98a2b3;
+  --accent:#dc7500; --accent-soft:#fff6ea; --accent-line:#f6d4a3; --accent-track:#f7e2c6; --accent-text-on:#2b1400;
+  --green:#03835c; --green-soft:#effbf6; --green-line:#b3e6cf; --green-track:#cfeee0;
+  --red:#d92d20; --red-soft:#fef2f2; --red-line:#f3c6c2;
+  --hero1:#182437; --hero2:#0d1626; --hero-text:#ffffff; --hero-muted:rgba(255,255,255,0.55); --hero-accent:#fcbf5d;
+  --btn-text:#ffffff;
+  --shadow:0 10px 28px rgba(13,22,38,0.14);
+}
+/* Graphite: neutral charcoal + lime */
+:root[data-theme="graphite"]{
+  --bg:#0d0e11; --card:#16181d; --soft:#1e2127; --border:#2a2e36;
+  --ink:#f3f4f6; --muted:#9aa1ad; --faint:#626976;
+  --accent:#a3e635; --accent-soft:rgba(163,230,53,0.1); --accent-line:rgba(163,230,53,0.38); --accent-track:rgba(163,230,53,0.18); --accent-text-on:#1a2503;
+  --green:#2dd4bf; --green-soft:rgba(45,212,191,0.1); --green-line:rgba(45,212,191,0.35); --green-track:rgba(45,212,191,0.18);
+  --red:#fb7185; --red-soft:rgba(251,113,133,0.1); --red-line:rgba(251,113,133,0.4);
+  --hero1:#26301a; --hero2:#16181d; --hero-text:#f3f4f6; --hero-muted:rgba(243,244,246,0.5); --hero-accent:#bef264;
+  --btn-text:#0d0e11;
+  --shadow:0 10px 28px rgba(0,0,0,0.5);
+}
+/* Sand: warm paper light + terracotta */
+:root{ --ph-r:#e0524f; --ph-y:#d99000; --ph-b:#3b82f6; }
+:root{ --st-yellow:#eab308; --st-yellow-soft:rgba(234,179,8,0.14); --st-yellow-line:rgba(234,179,8,0.45); }
+
+*{box-sizing:border-box;}
+body{font-family:'Inter',Arial,sans-serif;background:var(--bg);color:var(--ink);margin:0;-webkit-font-smoothing:antialiased;transition:background .25s ease,color .25s ease;}
+
+/* ---------- login ---------- */
+#login-screen{position:fixed;inset:0;background:linear-gradient(160deg,#0a1128 0%,#0d1626 65%);z-index:9999;display:flex;align-items:center;justify-content:center;}
+.login-card{background:#131c33;border:1px solid #1f2b47;padding:38px 28px;border-radius:22px;width:88%;max-width:340px;text-align:center;box-shadow:0 25px 60px rgba(0,0,0,0.55);position:relative;overflow:hidden;}
+.login-card::before{content:'';position:absolute;top:-90px;left:50%;transform:translateX(-50%);width:230px;height:230px;border-radius:50%;background:radial-gradient(circle,#3b82f6 0%,transparent 70%);opacity:0.28;pointer-events:none;}
+.login-card i{font-size:36px;color:#60a5fa;margin-bottom:14px;position:relative;filter:drop-shadow(0 0 14px rgba(96,165,250,0.5));}
+.login-card h2{margin:0 0 4px;font-size:21px;font-weight:800;color:#fff;position:relative;}
+.login-card p{font-size:12.5px;color:#8b98ae;margin-bottom:24px;position:relative;}
+.login-card input{font-size:14px;font-weight:600;padding:13px;background:rgba(255,255,255,0.05);border:1px solid #24314f;color:#fff;border-radius:10px;width:100%;box-sizing:border-box;margin-bottom:12px;position:relative;transition:border-color .15s ease;}
+.login-card input:focus{outline:none;border-color:#3b82f6;}
+.btn-login{background:linear-gradient(135deg,#3b82f6,#2563eb);color:#fff;border:none;padding:14px;width:100%;border-radius:10px;font-size:15px;font-weight:800;cursor:pointer;margin-top:6px;box-shadow:0 10px 24px rgba(37,99,235,0.35);position:relative;}
+.btn-login:active{transform:scale(0.98);}
+#login-error{color:#f87171;font-size:12.5px;font-weight:600;margin-top:13px;display:none;position:relative;}
+
+/* ---------- header ---------- */
+#main-app{display:none;padding-bottom:110px;}
+.header{padding:18px 20px 12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;}
+.brand{display:flex;align-items:flex-start;gap:10px;min-width:0;flex:1;}
+.brand-mark{width:36px;height:36px;border-radius:12px;background:var(--ink);display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+:root[data-theme="light"] .brand-mark{background:var(--ink);}
+:root:not([data-theme="light"]) .brand-mark{background:var(--accent);}
+.brand-mark svg{stroke:var(--bg);}
+:root[data-theme="light"] .brand-mark svg{stroke:#fff;}
+.brand-txt{min-width:0;}
+.brand-txt .t{font-size:16px;font-weight:800;letter-spacing:-0.3px;line-height:1.1;}
+.brand-txt .s{font-size:10.5px;color:var(--faint);font-weight:500;margin-top:2px;}
+.brand-txt .wl{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted);font-weight:600;margin-top:3px;text-transform:uppercase;letter-spacing:0.3px;flex-wrap:wrap;row-gap:2px;}
+.brand-txt .wl i{font-size:10px;flex-shrink:0;}
+.brand-txt .wl .wl-sep{color:var(--faint);font-weight:400;}
+#weather-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px;}
+#weather-wind{white-space:nowrap;}
+.header-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:56%;}
+.theme-btn.hchip{cursor:pointer;color:var(--muted);background:var(--soft);border-color:var(--border);}
+.theme-btn.hchip:active{transform:scale(0.95);}
+.hchip{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;color:var(--green);background:var(--green-soft);padding:7px 11px;border-radius:20px;border:1px solid var(--green-line);white-space:nowrap;}
+.hchip.off{color:var(--red);background:var(--red-soft);border-color:var(--red-line);}
+.hchip.off-dim{color:var(--faint);background:var(--soft);border-color:var(--border);}
+.hchip.wifi-good{color:var(--green) !important;background:var(--green-soft) !important;border-color:var(--green-line) !important;}
+.hchip.wifi-mid{color:var(--accent) !important;background:var(--accent-soft) !important;border-color:var(--accent-line) !important;}
+.hchip.wifi-weak{color:var(--red) !important;background:var(--red-soft) !important;border-color:var(--red-line) !important;}
+.dot{width:6px;height:6px;border-radius:50%;background:currentColor;}
+.container{padding:0 20px 16px;}
+
+/* ---------- recovery banner ---------- */
+.recovery{display:none;align-items:center;justify-content:space-between;gap:10px;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:14px;padding:11px 14px;margin-bottom:14px;font-size:11.5px;color:var(--accent);font-weight:600;}
+.recovery .sw{flex-shrink:0;}
+
+/* ---------- hero ---------- */
+.hero{background:linear-gradient(150deg,var(--hero1) 0%,var(--hero2) 60%);border-radius:24px;padding:18px 20px 17px;color:var(--hero-text);position:relative;overflow:hidden;box-shadow:var(--shadow);}
+.hero::before{content:'';position:absolute;right:-90px;top:-110px;width:270px;height:270px;border-radius:50%;background:radial-gradient(circle,var(--hero-accent) 0%,transparent 68%);opacity:0.28;}
+.h-row{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;position:relative;}
+.h-eyebrow{display:flex;align-items:center;gap:7px;font-size:9.5px;font-weight:800;color:var(--hero-accent);text-transform:uppercase;letter-spacing:1px;}
+.h-eyebrow .dot{background:var(--hero-accent);box-shadow:0 0 0 3px color-mix(in srgb, var(--hero-accent) 30%, transparent);}
+.h-zone{font-size:9.5px;color:var(--hero-muted);font-weight:600;font-family:'JetBrains Mono',monospace;margin-top:9px;letter-spacing:0.4px;}
+.h-name{font-size:21px;font-weight:800;letter-spacing:-0.45px;margin:2px 0 9px;line-height:1.2;}
+.h-tags{display:flex;gap:6px;flex-wrap:wrap;}
+.h-tag{display:flex;align-items:center;gap:4px;font-size:9.5px;font-weight:600;padding:4px 8px;border-radius:7px;background:rgba(255,255,255,0.10);color:var(--hero-muted);}
+.h-tag.live{background:color-mix(in srgb, var(--hero-accent) 18%, transparent);color:var(--hero-accent);}
+.mini-dot{width:5px;height:5px;border-radius:50%;background:currentColor;}
+.ring-w{position:relative;width:64px;height:64px;flex-shrink:0;}
+.ring-w svg{transform:rotate(-90deg);}
+.ring-w circle{transition:stroke-dashoffset 1s linear;}
+.ring-t{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;}
+.ring-t .p{font-size:14px;font-weight:800;font-family:'JetBrains Mono',monospace;color:var(--hero-accent);line-height:1;}
+.ring-t .q{font-size:7.5px;color:var(--hero-muted);text-transform:uppercase;letter-spacing:0.6px;margin-top:3px;font-weight:700;}
+.h-foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:15px;padding-top:13px;border-top:1px solid rgba(255,255,255,0.12);position:relative;}
+.h-time{font-size:27px;font-weight:800;font-family:'JetBrains Mono',monospace;letter-spacing:-1.2px;line-height:1;}
+.h-time span{font-size:9.5px;color:var(--hero-muted);font-weight:600;font-family:'Inter';margin-left:6px;letter-spacing:0;text-transform:uppercase;}
+.h-next{text-align:right;}
+.h-next .l{font-size:8.5px;color:var(--hero-muted);text-transform:uppercase;letter-spacing:0.7px;font-weight:700;}
+.h-next .v{font-size:11.5px;font-weight:600;margin-top:3px;color:var(--hero-text);}
+.hero.standby{padding:18px;}
+.hero.standby .sb-title{font-size:11px;font-weight:800;color:var(--hero-accent);text-transform:uppercase;letter-spacing:0.8px;display:flex;align-items:center;gap:7px;}
+.hero.standby .sb-sub{font-size:16px;font-weight:700;margin-top:8px;color:var(--hero-text);}
+.hero.standby .sb-desc{font-size:11.5px;color:var(--hero-muted);margin-top:4px;}
+
+/* ---------- power panel ---------- */
+.power{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:0;margin:14px 0 18px;overflow:hidden;}
+.pw-head{display:flex;justify-content:space-between;align-items:center;padding:13px 15px;border-bottom:1px solid var(--border);}
+.pw-head .t{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.85px;display:flex;align-items:center;gap:7px;}
+.pw-ok{display:flex;align-items:center;gap:5px;font-size:9.5px;font-weight:800;color:var(--green);background:var(--green-soft);border:1px solid var(--green-line);padding:4px 9px;border-radius:20px;letter-spacing:0.3px;white-space:nowrap;}
+.pw-ok.bad{color:var(--red);background:var(--red-soft);border-color:var(--red-line);}
+.pw-status{font-size:9px;font-weight:800;color:var(--faint);text-transform:uppercase;letter-spacing:0.5px;white-space:nowrap;}
+.telemetry-row{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;padding:14px 12px;}
+.tbox{background:var(--soft);border:1px solid var(--border);border-left:4px solid transparent;border-radius:14px;padding:12px 13px;min-width:0;}
+.tbox-lbl{font-size:9.5px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.3px;display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;}
+.tbox-val{font-size:19px;font-weight:800;font-family:'JetBrains Mono',monospace;margin-top:8px;letter-spacing:-0.5px;white-space:nowrap;}
+.tbox-val small{font-size:9px;font-weight:600;color:var(--faint);}
+.tbox-bar{height:3px;background:var(--border);border-radius:3px;margin-top:8px;overflow:hidden;position:relative;}
+.tbox-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;width:0%;transition:width .6s ease;}
+.tbox-bar .lim{display:none;}
+.amp-bar{height:4px;background:var(--soft);border-radius:4px;margin-top:8px;position:relative;overflow:hidden;}
+.amp-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--accent);width:0%;transition:width .6s ease;}
+.amp-bar .lim,.ph-track .lim{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--red);opacity:0.6;left:83%;}
+
+/* ---------- sections & rows ---------- */
+.sec{display:flex;justify-content:space-between;align-items:center;margin:0 2px 9px;}
+.sec h3{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.85px;margin:0;}
+.sec .c{font-family:'JetBrains Mono',monospace;font-size:9.5px;color:var(--faint);background:var(--soft);padding:4px 9px;border-radius:20px;font-weight:700;}
+.list{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;}
+.row{display:flex;flex-wrap:wrap;align-items:flex-start;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:13px;}
+.row.on{border-color:var(--accent-line);background:var(--accent-soft);}
+.row.zone-hidden{display:none !important;}
+.ic{order:1;width:32px;height:32px;border-radius:10px;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--faint);flex-shrink:0;}
+.ic svg{width:14px;height:14px;}
+.row.on .ic{background:var(--accent-line);color:var(--accent);}
+.bd{order:3;flex-basis:100%;width:100%;min-width:0;margin-top:11px;}
+.nm-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.nm{font-size:13px;font-weight:700;letter-spacing:-0.1px;white-space:normal;overflow:hidden;text-overflow:ellipsis;}
+.pin{font-size:7.5px;font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--faint);background:var(--soft);padding:1.5px 4px;border-radius:4px;flex-shrink:0;}
+.row.on .pin{background:var(--accent-line);color:var(--accent);}
+.st{font-size:9.5px;color:var(--faint);margin-top:3px;font-weight:600;text-transform:uppercase;letter-spacing:0.3px;}
+.row.on .st{color:var(--accent);font-weight:700;}
+.pb{height:3px;background:var(--accent-track);border-radius:3px;overflow:hidden;margin-top:9px;display:none;}
+.row.on .pb{display:block;}
+.pf{height:100%;background:var(--accent);border-radius:4px;width:0%;}
+.right-col{order:2;margin-left:auto;display:flex;flex-direction:column-reverse;align-items:flex-end;gap:4px;flex-shrink:0;}
+.tleft{font-size:9.5px;font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--accent);}
+.sw{width:38px;height:22px;border-radius:20px;background:var(--border);position:relative;flex-shrink:0;cursor:pointer;}
+.sw.on{background:var(--accent);}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.25);transition:left .2s;}
+.sw.on::after{left:18px;}
+.sw.disabled{opacity:0.45;cursor:not-allowed;}
+.row.fert.on{border-color:var(--green-line);background:var(--green-soft);}
+.row.fert.on .ic{background:var(--green-line);color:var(--green);}
+.row.fert.on .st,.row.fert.on .tleft{color:var(--green);}
+.row.fert.on .pin{background:var(--green-line);color:var(--green);}
+.row.fert .pb{background:var(--green-track);}
+.row.fert .pf{background:var(--green);}
+.sw.on.fert{background:var(--green);}
+
+/* zone/fert status highlighting inside each card */
+.row.zone-active{border-color:var(--st-yellow-line) !important;background:var(--st-yellow-soft) !important;}
+.row.zone-active .ic{background:var(--st-yellow-line) !important;color:var(--st-yellow) !important;}
+.row.zone-active .st,.row.zone-active .tleft{color:var(--st-yellow) !important;}
+.row.zone-active .pin{background:var(--st-yellow-line) !important;color:var(--st-yellow) !important;}
+.row.zone-active .pf{background:var(--st-yellow) !important;}
+.row.zone-active .pb{background:var(--st-yellow-soft) !important;}
+
+.row.zone-next{border-color:var(--st-yellow-line);background:var(--st-yellow-soft);}
+.row.zone-next .ic{background:var(--st-yellow-line);color:var(--st-yellow);}
+.row.zone-next .st{color:var(--st-yellow);font-weight:700;}
+.row.zone-next .pin{background:var(--st-yellow-line);color:var(--st-yellow);}
+
+/* ---------- bottom bar ---------- */
+.bar-btm{position:fixed;bottom:0;left:0;right:0;background:var(--bg);border-top:1px solid var(--border);display:flex;gap:10px;padding:14px 20px;z-index:100;}
+.btn{flex:1;background:var(--ink);color:var(--bg);border:none;padding:16px;border-radius:16px;font-weight:700;font-size:13.5px;display:flex;align-items:center;justify-content:center;gap:9px;box-shadow:var(--shadow);}
+:root[data-theme="light"] .btn{color:#fff;}
+:root:not([data-theme="light"]) .btn{background:var(--accent);color:var(--accent-text-on);}
+.btn-x{width:54px;height:54px;border-radius:16px;background:var(--red-soft);border:1px solid var(--red-line);color:var(--red);display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+
+/* ---------- modals ---------- */
+.modal{display:none;position:fixed;inset:0;background:var(--bg);z-index:999;overflow-y:auto;}
+.modal-header{background:var(--card);padding:18px 20px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;border-bottom:1px solid var(--border);z-index:10;}
+.modal-header h2{margin:0;font-size:18px;font-weight:800;color:var(--ink);}
+.close-btn{background:var(--soft);border:1px solid var(--border);padding:9px 15px;border-radius:9px;font-weight:700;cursor:pointer;color:var(--ink);font-size:13px;}
+.save-btn-top{background:var(--ink);color:var(--bg);border:none;padding:9px 16px;border-radius:9px;font-weight:800;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:6px;}
+:root[data-theme="light"] .save-btn-top{color:#fff;}
+:root:not([data-theme="light"]) .save-btn-top{background:var(--accent);color:var(--accent-text-on);}
+
+.tab-bar{display:flex;gap:6px;background:var(--soft);border:1px solid var(--border);border-radius:13px;padding:5px;margin:16px 0 20px;overflow-x:auto;}
+.tab-btn{flex:1;white-space:nowrap;background:transparent;border:none;color:var(--muted);font-size:11.5px;font-weight:700;padding:10px 10px;border-radius:9px;cursor:pointer;}
+.tab-btn.on{background:var(--card);color:var(--ink);box-shadow:0 2px 6px rgba(0,0,0,0.08);}
+.tab-panel{display:none;}
+.tab-panel.on{display:block;}
+
+.setup-card{background:var(--card);border:1px solid var(--border);padding:18px;border-radius:16px;margin-bottom:18px;}
+.setup-card h3{margin-top:0;font-size:14px;font-weight:800;border-bottom:1px solid var(--border);padding-bottom:11px;margin-bottom:15px;color:var(--ink);display:flex;align-items:center;gap:8px;}
+.input-group{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px;background:var(--soft);padding:11px 13px;border-radius:11px;border:1px solid var(--border);}
+.input-group span{font-size:12.5px;font-weight:600;color:var(--ink);}
+input[type="time"],input[type="number"],input[type="text"],input[type="email"],input[type="password"],select{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:700;padding:10px;background:var(--card);border:1px solid var(--border);color:var(--ink);border-radius:8px;width:100%;box-sizing:border-box;}
+.day-selector{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:8px;}
+.day-selector label{display:block;min-width:0;}
+.day-pill{display:block;text-align:center;box-sizing:border-box;padding:8px 0;background:var(--soft);border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:12px;font-weight:700;color:var(--muted);}
+.day-checkbox{display:none;}
+.day-checkbox:checked + .day-pill{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line);}
+.day-checkbox.fert-cb:checked + .day-pill{background:var(--green-soft);color:var(--green);border-color:var(--green-line);}
+
+.schedule-card{background:var(--card);padding:16px;border-radius:14px;margin-bottom:12px;border:1px solid var(--border);border-left:4px solid var(--accent);}
+.schedule-header-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+.schedule-info h4{margin:0;font-size:16px;font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--ink);}
+.schedule-info p{margin:0 0 4px;font-size:12.5px;color:var(--muted);}
+.action-btns{margin-top:12px;display:flex;gap:8px;border-top:1px solid var(--border);padding-top:12px;}
+.action-btns button{flex:1;padding:9px;border-radius:8px;border:none;font-weight:700;cursor:pointer;font-size:12px;}
+.btn-delete{background:var(--red-soft);color:var(--red);border:1px solid var(--red-line);}
+.btn-edit{background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-line);}
+.btn-create{background:var(--ink);color:var(--bg);border:none;padding:15px;width:100%;border-radius:12px;font-size:15px;font-weight:800;cursor:pointer;margin-top:8px;margin-bottom:20px;}
+:root[data-theme="light"] .btn-create{color:#fff;}
+:root:not([data-theme="light"]) .btn-create{background:var(--accent);color:var(--accent-text-on);}
+
+.zone-setup{background:var(--soft);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:16px;}
+.zone-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:13px;font-weight:800;font-size:14px;color:var(--ink);}
+.fert-row{background:var(--card);border:1px dashed var(--border);padding:13px 42px 13px 13px;border-radius:9px;margin-bottom:9px;position:relative;}
+.remove-fert{position:absolute;top:11px;right:11px;color:var(--red);cursor:pointer;background:var(--red-soft);border:none;font-size:13px;height:24px;width:24px;border-radius:6px;}
+.fert-row select{padding:9px;border-radius:8px;background:var(--soft);color:var(--ink);border:1px solid var(--border);margin-right:8px;font-size:13px;font-weight:600;}
+.btn-add-fert{background:transparent;color:var(--accent);border:1px dashed var(--accent-line);padding:11px;width:100%;border-radius:8px;font-weight:700;cursor:pointer;font-size:13px;}
+
+.label-row{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
+.label-row input[type="text"]{flex:1;}
+.label-hint{font-size:11px;color:var(--faint);margin-top:-6px;margin-bottom:14px;}
+.loc-suggestion-item{padding:11px 13px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;border-bottom:1px solid var(--border);}
+.loc-suggestion-item:last-child{border-bottom:none;}
+.loc-suggestion-item:active{background:var(--soft);}
+.loc-suggestion-item.muted{color:var(--faint);cursor:default;font-weight:500;}
+
+.overlay{display:none;align-items:center;justify-content:center;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:1000;}
+.mini-modal{background:#151f36;border:1px solid #232f45;width:90%;max-width:340px;padding:24px;border-radius:18px;color:#fff;}
+.mini-modal h3{margin-top:0;font-size:17px;font-weight:800;text-align:center;}
+.mini-modal p{font-size:12.5px;color:#8b98ae;margin-bottom:18px;text-align:center;}
+.mini-modal input[type="number"],.mini-modal input[type="text"]{background:rgba(0,0,0,0.25);border-color:#232f45;color:#fff;text-align:center;margin:0 auto 18px;display:block;width:70%;-webkit-appearance:none;-moz-appearance:textfield;appearance:none;}
+.mini-modal input[type="number"]::-webkit-outer-spin-button,.mini-modal input[type="number"]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+.mini-modal .center-wrap{display:flex;justify-content:center;}
+.mini-modal-btns{display:flex;gap:9px;}
+.mini-modal-btns button{flex:1;padding:13px;border:none;border-radius:9px;font-size:14px;font-weight:700;cursor:pointer;}
+.btn-cancel{background:#232f45;color:#fff;}
+.btn-confirm{background:#f5a623;color:#221500;}
+#criticalAlertOverlay .mini-modal{border-color:#f87171;}
+#criticalAlertOverlay h3{color:#f87171;}
+#criticalAlertOverlay .btn-confirm{background:#f87171;color:#2b0a0a;}
+#autoRecoveryOverlay .mini-modal{border-color:#f5a623;}
+#autoRecoveryOverlay h3{color:#f5a623;}
+
+/* ===================== NEON FARM THEME (default) ===================== */
+:root[data-theme="neon"]{
+  --bg:#040a1c; --card:#0a1a40; --soft:#0f2457; --border:#244a96;
+  --ink:#eaf2ff; --muted:#93add9; --faint:#6f8cc0;
+  --accent:#3dff8a; --accent-soft:rgba(61,255,138,0.13); --accent-line:rgba(61,255,138,0.5); --accent-track:rgba(61,255,138,0.18); --accent-text-on:#03210f;
+  --green:#58ff95; --green-soft:rgba(88,255,149,0.12); --green-line:rgba(88,255,149,0.4); --green-track:rgba(88,255,149,0.18);
+  --red:#ff7b7b; --red-soft:rgba(255,91,91,0.13); --red-line:rgba(255,91,91,0.5);
+  --hero1:#0c4a33; --hero2:#071836; --hero-text:#ffffff; --hero-muted:rgba(220,235,255,0.62); --hero-accent:#3dff8a;
+  --btn-text:#03210f; --shadow:0 10px 30px rgba(0,0,0,0.5);
+  --st-yellow:#3dff8a; --st-yellow-soft:rgba(61,255,138,0.14); --st-yellow-line:rgba(61,255,138,0.6);
+}
+:root[data-theme="neon"] body{background:radial-gradient(120% 42% at 50% -4%,#0b2a63 0,#040a1c 62%) fixed,#040a1c;}
+:root[data-theme="neon"] .row,:root[data-theme="neon"] .power,:root[data-theme="neon"] .setup-card,:root[data-theme="neon"] .schedule-card,:root[data-theme="neon"] .zone-setup{background:linear-gradient(160deg,rgba(40,90,200,0.26),rgba(10,25,70,0.6));border-color:#2b57b8;border-radius:16px;}
+:root[data-theme="neon"] .power{border-radius:18px;}
+:root[data-theme="neon"] .tbox,:root[data-theme="neon"] .input-group{background:rgba(8,20,55,0.7);border-color:#1f4290;}
+:root[data-theme="neon"] .row.on,:root[data-theme="neon"] .row.zone-active{background:linear-gradient(160deg,rgba(30,200,100,0.30),rgba(5,60,30,0.6)) !important;border-color:#2fe27a !important;box-shadow:0 0 18px rgba(47,226,122,0.4),inset 0 0 14px rgba(47,226,122,0.12);}
+:root[data-theme="neon"] .row.zone-next{border-color:rgba(124,192,255,0.6);background:linear-gradient(160deg,rgba(60,130,230,0.25),rgba(10,25,70,0.6));}
+:root[data-theme="neon"] .row.zone-next .ic{background:rgba(124,192,255,0.3);color:#7cc0ff;}
+:root[data-theme="neon"] .row.zone-next .st{color:#7cc0ff;}
+:root[data-theme="neon"] .row.zone-next .pin{background:rgba(124,192,255,0.3);color:#7cc0ff;}
+:root[data-theme="neon"] .hero{background:linear-gradient(150deg,#0e5a3c 0%,#071836 62%);border:1.5px solid #2fe27a;box-shadow:0 0 22px rgba(47,226,122,0.35),inset 0 0 20px rgba(47,226,122,0.1);}
+:root[data-theme="neon"] .hero.standby{background:linear-gradient(150deg,#12306b 0%,#071836 70%);border-color:#2b57b8;box-shadow:none;}
+:root[data-theme="neon"] .sw.on{box-shadow:0 0 10px rgba(61,255,138,0.6);}
+:root[data-theme="neon"] .bar-btm{background:rgba(4,10,28,0.88);backdrop-filter:blur(8px);border-top-color:#1f4290;}
+:root[data-theme="neon"] .btn{background:linear-gradient(135deg,#3dff8a,#1fd0ff);box-shadow:0 0 18px rgba(61,255,138,0.35);}
+:root[data-theme="neon"] .btn-create{background:linear-gradient(135deg,#3dff8a,#1fd0ff);}
+:root[data-theme="neon"] .save-btn-top{background:linear-gradient(135deg,#3dff8a,#1fd0ff);}
+:root[data-theme="neon"] .tab-bar{background:rgba(8,20,55,0.8);border-color:#1f4290;}
+:root[data-theme="neon"] .tab-btn.on{background:rgba(61,255,138,0.16);color:#3dff8a;box-shadow:inset 0 0 0 1px rgba(61,255,138,0.45);}
+:root[data-theme="neon"] .modal-header{background:rgba(6,14,40,0.95);}
+:root[data-theme="neon"] .hchip{background:rgba(6,48,26,0.9);}
+:root[data-theme="neon"] .hchip.off{background:rgba(56,10,10,0.9);}
+:root[data-theme="neon"] .brand-mark{box-shadow:0 0 14px rgba(61,255,138,0.55);}
+
+/* ===================== NEW DASHBOARD WIDGETS (all themes) ===================== */
+.field{position:relative;border-radius:20px;overflow:hidden;border:1px solid var(--border);margin-bottom:12px;box-shadow:var(--shadow);}
+.field svg{display:block;width:100%;height:auto;}
+.field-chip{position:absolute;left:10px;bottom:10px;max-width:70%;padding:6px 12px;border-radius:20px;background:rgba(4,17,45,0.84);border:1px solid var(--accent-line);font-size:12px;font-weight:700;color:var(--accent);display:flex;gap:6px;align-items:center;backdrop-filter:blur(4px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.field-chip.idle{color:#d5e4ff;border-color:rgba(255,255,255,0.25);}
+.field-wx{position:absolute;right:10px;top:9px;padding:4px 10px;border-radius:14px;background:rgba(4,17,45,0.78);font-size:11px;font-weight:700;color:#fff;}
+.fault-banner{display:flex;flex-direction:column;gap:8px;margin-bottom:12px;}
+.fault-banner:empty{display:none;}
+.fb{border-radius:16px;padding:11px 13px;border:1.5px solid var(--red-line);background:linear-gradient(160deg,rgba(120,20,20,0.5),rgba(40,8,8,0.7));box-shadow:0 0 16px rgba(255,60,60,0.25);}
+.fb.warn{border-color:var(--accent-line);background:var(--accent-soft);box-shadow:none;}
+.fb .t{font-size:13.5px;font-weight:800;color:var(--red);display:flex;align-items:center;gap:8px;}
+.fb.warn .t{color:var(--accent);}
+.fb .s{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.45;}
+.fb button{margin-top:9px;padding:8px 16px;border:none;border-radius:10px;background:var(--red);color:#2b0505;font-weight:800;font-size:12px;cursor:pointer;}
+.tl-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:12px 13px;margin-bottom:14px;}
+:root[data-theme="neon"] .tl-card{background:linear-gradient(160deg,rgba(40,90,200,0.26),rgba(10,25,70,0.6));border-color:#2b57b8;}
+.tl-bar{position:relative;height:28px;background:var(--soft);border-radius:8px;overflow:hidden;}
+.tl-seg{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#fff;border-right:2px solid var(--bg);background:#2e72d6;overflow:hidden;}
+.tl-seg.done{background:#1f8f55;}
+.tl-seg.now{background:var(--accent);color:var(--accent-text-on);box-shadow:0 0 12px var(--accent);z-index:1;}
+.tl-now{position:absolute;top:0;bottom:0;width:2px;background:#ffbd59;box-shadow:0 0 6px #ffbd59;z-index:2;}
+.tl-axis{display:flex;justify-content:space-between;font-size:9.5px;color:var(--faint);margin-top:5px;font-family:'JetBrains Mono',monospace;}
+.tl-empty{font-size:12px;color:var(--faint);text-align:center;padding:8px 0;font-weight:600;}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px;}
+.qa{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:11px 4px;text-align:center;cursor:pointer;color:var(--ink);font-size:10.5px;font-weight:700;}
+:root[data-theme="neon"] .qa{background:linear-gradient(160deg,rgba(40,90,200,0.26),rgba(10,25,70,0.6));border-color:#2b57b8;}
+/* ---- black ---- */
+:root[data-theme="black"]{
+  --bg:#0f1011; --card:#222428; --soft:#2f3237; --border:#575b63;
+  --ink:#f3f4f6; --muted:#b2b5b9; --faint:#93969c;
+  --accent:#ffcb3d; --accent-soft:rgba(255,203,61,0.13); --accent-line:rgba(255,203,61,0.5); --accent-track:rgba(255,203,61,0.18); --accent-text-on:#211903;
+  --green:#ffd258; --green-soft:rgba(255,210,88,0.12); --green-line:rgba(255,210,88,0.4); --green-track:rgba(255,210,88,0.18);
+  --red:#ff7b7b; --red-soft:rgba(255,91,91,0.13); --red-line:rgba(255,91,91,0.5);
+  --hero1:#4a390c; --hero2:#1c1e21; --hero-text:#ffffff; --hero-muted:rgba(236,237,239,0.62); --hero-accent:#ffcb3d;
+  --btn-text:#211903; --shadow:0 10px 30px rgba(0,0,0,0.5);
+  --st-yellow:#ffcb3d; --st-yellow-soft:rgba(255,203,61,0.14); --st-yellow-line:rgba(255,203,61,0.6);
+}
+:root[data-theme="black"] body{background:radial-gradient(120% 42% at 50% -4%,#33363b 0,#0f1011 62%) fixed,#0f1011;}
+:root[data-theme="black"] .row,:root[data-theme="black"] .power,:root[data-theme="black"] .setup-card,:root[data-theme="black"] .schedule-card,:root[data-theme="black"] .zone-setup{background:linear-gradient(160deg,rgba(112,117,128,0.26),rgba(37,39,43,0.6));border-color:#6a6f79;border-radius:16px;}
+:root[data-theme="black"] .power{border-radius:18px;}
+:root[data-theme="black"] .tbox,:root[data-theme="black"] .input-group{background:rgba(29,31,34,0.7);border-color:#52565d;}
+:root[data-theme="black"] .row.on,:root[data-theme="black"] .row.zone-active{background:linear-gradient(160deg,rgba(200,155,30,0.30),rgba(60,45,5,0.6)) !important;border-color:#e2b22f !important;box-shadow:0 0 18px rgba(226,178,47,0.4),inset 0 0 14px rgba(226,178,47,0.12);}
+:root[data-theme="black"] .row.zone-next{border-color:rgba(183,187,196,0.6);background:linear-gradient(160deg,rgba(136,142,154,0.25),rgba(37,39,43,0.6));}
+:root[data-theme="black"] .row.zone-next .ic{background:rgba(183,187,196,0.3);color:#b7bbc4;}
+:root[data-theme="black"] .row.zone-next .st{color:#b7bbc4;}
+:root[data-theme="black"] .row.zone-next .pin{background:rgba(183,187,196,0.3);color:#b7bbc4;}
+:root[data-theme="black"] .hero{background:linear-gradient(150deg,#5a460e 0%,#1c1e21 62%);border:1.5px solid #e2b22f;box-shadow:0 0 22px rgba(226,178,47,0.35),inset 0 0 20px rgba(226,178,47,0.1);}
+:root[data-theme="black"] .hero.standby{background:linear-gradient(150deg,#3a3d43 0%,#1c1e21 70%);border-color:#6a6f79;box-shadow:none;}
+:root[data-theme="black"] .sw.on{box-shadow:0 0 10px rgba(255,203,61,0.6);}
+:root[data-theme="black"] .bar-btm{background:rgba(15,16,17,0.88);backdrop-filter:blur(8px);border-top-color:#52565d;}
+:root[data-theme="black"] .btn{background:linear-gradient(135deg,#ffcb3d,#ff881f);box-shadow:0 0 18px rgba(255,203,61,0.35);}
+:root[data-theme="black"] .btn-create{background:linear-gradient(135deg,#ffcb3d,#ff881f);}
+:root[data-theme="black"] .save-btn-top{background:linear-gradient(135deg,#ffcb3d,#ff881f);}
+:root[data-theme="black"] .tab-bar{background:rgba(29,31,34,0.8);border-color:#52565d;}
+:root[data-theme="black"] .tab-btn.on{background:rgba(255,203,61,0.16);color:#ffcb3d;box-shadow:inset 0 0 0 1px rgba(255,203,61,0.45);}
+:root[data-theme="black"] .modal-header{background:rgba(21,22,25,0.95);}
+:root[data-theme="black"] .hchip{background:rgba(48,37,6,0.9);}
+:root[data-theme="black"] .hchip.off{background:rgba(56,10,10,0.9);}
+:root[data-theme="black"] .brand-mark{box-shadow:0 0 14px rgba(255,203,61,0.55);}
+:root[data-theme="black"] .tl-card{background:linear-gradient(160deg,rgba(112,117,128,0.26),rgba(37,39,43,0.6));border-color:#6a6f79;}
+:root[data-theme="black"] .qa{background:linear-gradient(160deg,rgba(112,117,128,0.26),rgba(37,39,43,0.6));border-color:#6a6f79;}
+/* ---- forest ---- */
+:root[data-theme="forest"]{
+  --bg:#061a10; --card:#0f3b25; --soft:#165033; --border:#2f8b5d;
+  --ink:#ecfdf4; --muted:#9ad2b6; --faint:#77b898;
+  --accent:#a4ff3d; --accent-soft:rgba(164,255,61,0.13); --accent-line:rgba(164,255,61,0.5); --accent-track:rgba(164,255,61,0.18); --accent-text-on:#132103;
+  --green:#b1ff58; --green-soft:rgba(177,255,88,0.12); --green-line:rgba(177,255,88,0.4); --green-track:rgba(177,255,88,0.18);
+  --red:#ff7b7b; --red-soft:rgba(255,91,91,0.13); --red-line:rgba(255,91,91,0.5);
+  --hero1:#2d4a0c; --hero2:#0c311f; --hero-text:#ffffff; --hero-muted:rgba(224,252,238,0.62); --hero-accent:#a4ff3d;
+  --btn-text:#132103; --shadow:0 10px 30px rgba(0,0,0,0.5);
+  --st-yellow:#a4ff3d; --st-yellow-soft:rgba(164,255,61,0.14); --st-yellow-line:rgba(164,255,61,0.6);
+}
+:root[data-theme="forest"] body{background:radial-gradient(120% 42% at 50% -4%,#145a37 0,#061a10 62%) fixed,#061a10;}
+:root[data-theme="forest"] .row,:root[data-theme="forest"] .power,:root[data-theme="forest"] .setup-card,:root[data-theme="forest"] .schedule-card,:root[data-theme="forest"] .zone-setup{background:linear-gradient(160deg,rgba(56,184,120,0.26),rgba(16,64,40,0.6));border-color:#39aa72;border-radius:16px;}
+:root[data-theme="forest"] .power{border-radius:18px;}
+:root[data-theme="forest"] .tbox,:root[data-theme="forest"] .input-group{background:rgba(13,50,32,0.7);border-color:#2a8558;}
+:root[data-theme="forest"] .row.on,:root[data-theme="forest"] .row.zone-active{background:linear-gradient(160deg,rgba(121,200,30,0.30),rgba(34,60,5,0.6)) !important;border-color:#8ee22f !important;box-shadow:0 0 18px rgba(142,226,47,0.4),inset 0 0 14px rgba(142,226,47,0.12);}
+:root[data-theme="forest"] .row.zone-next{border-color:rgba(137,242,190,0.6);background:linear-gradient(160deg,rgba(77,213,145,0.25),rgba(16,64,40,0.6));}
+:root[data-theme="forest"] .row.zone-next .ic{background:rgba(137,242,190,0.3);color:#89f2be;}
+:root[data-theme="forest"] .row.zone-next .st{color:#89f2be;}
+:root[data-theme="forest"] .row.zone-next .pin{background:rgba(137,242,190,0.3);color:#89f2be;}
+:root[data-theme="forest"] .hero{background:linear-gradient(150deg,#375a0e 0%,#0c311f 62%);border:1.5px solid #8ee22f;box-shadow:0 0 22px rgba(142,226,47,0.35),inset 0 0 20px rgba(142,226,47,0.1);}
+:root[data-theme="forest"] .hero.standby{background:linear-gradient(150deg,#1b623f 0%,#0c311f 70%);border-color:#39aa72;box-shadow:none;}
+:root[data-theme="forest"] .sw.on{box-shadow:0 0 10px rgba(164,255,61,0.6);}
+:root[data-theme="forest"] .bar-btm{background:rgba(6,26,16,0.88);backdrop-filter:blur(8px);border-top-color:#2a8558;}
+:root[data-theme="forest"] .btn{background:linear-gradient(135deg,#a4ff3d,#ffff1f);box-shadow:0 0 18px rgba(164,255,61,0.35);}
+:root[data-theme="forest"] .btn-create{background:linear-gradient(135deg,#a4ff3d,#ffff1f);}
+:root[data-theme="forest"] .save-btn-top{background:linear-gradient(135deg,#a4ff3d,#ffff1f);}
+:root[data-theme="forest"] .tab-bar{background:rgba(13,50,32,0.8);border-color:#2a8558;}
+:root[data-theme="forest"] .tab-btn.on{background:rgba(164,255,61,0.16);color:#a4ff3d;box-shadow:inset 0 0 0 1px rgba(164,255,61,0.45);}
+:root[data-theme="forest"] .modal-header{background:rgba(9,37,23,0.95);}
+:root[data-theme="forest"] .hchip{background:rgba(28,48,6,0.9);}
+:root[data-theme="forest"] .hchip.off{background:rgba(56,10,10,0.9);}
+:root[data-theme="forest"] .brand-mark{box-shadow:0 0 14px rgba(164,255,61,0.55);}
+:root[data-theme="forest"] .tl-card{background:linear-gradient(160deg,rgba(56,184,120,0.26),rgba(16,64,40,0.6));border-color:#39aa72;}
+:root[data-theme="forest"] .qa{background:linear-gradient(160deg,rgba(56,184,120,0.26),rgba(16,64,40,0.6));border-color:#39aa72;}
+/* ---- arctic ---- */
+:root[data-theme="arctic"]{
+  --bg:#04161c; --card:#0a3240; --soft:#0f4457; --border:#247896;
+  --ink:#eaf9ff; --muted:#93c6d9; --faint:#6faac0;
+  --accent:#3df2ff; --accent-soft:rgba(61,242,255,0.13); --accent-line:rgba(61,242,255,0.5); --accent-track:rgba(61,242,255,0.18); --accent-text-on:#031f21;
+  --green:#58f4ff; --green-soft:rgba(88,244,255,0.12); --green-line:rgba(88,244,255,0.4); --green-track:rgba(88,244,255,0.18);
+  --red:#ff7b7b; --red-soft:rgba(255,91,91,0.13); --red-line:rgba(255,91,91,0.5);
+  --hero1:#0c464a; --hero2:#072936; --hero-text:#ffffff; --hero-muted:rgba(220,246,255,0.62); --hero-accent:#3df2ff;
+  --btn-text:#031f21; --shadow:0 10px 30px rgba(0,0,0,0.5);
+  --st-yellow:#3df2ff; --st-yellow-soft:rgba(61,242,255,0.14); --st-yellow-line:rgba(61,242,255,0.6);
+}
+:root[data-theme="arctic"] body{background:radial-gradient(120% 42% at 50% -4%,#0b4c63 0,#04161c 62%) fixed,#04161c;}
+:root[data-theme="arctic"] .row,:root[data-theme="arctic"] .power,:root[data-theme="arctic"] .setup-card,:root[data-theme="arctic"] .schedule-card,:root[data-theme="arctic"] .zone-setup{background:linear-gradient(160deg,rgba(40,157,200,0.26),rgba(10,54,70,0.6));border-color:#2b92b8;border-radius:16px;}
+:root[data-theme="arctic"] .power{border-radius:18px;}
+:root[data-theme="arctic"] .tbox,:root[data-theme="arctic"] .input-group{background:rgba(8,42,55,0.7);border-color:#1f7290;}
+:root[data-theme="arctic"] .row.on,:root[data-theme="arctic"] .row.zone-active{background:linear-gradient(160deg,rgba(30,189,200,0.30),rgba(5,56,60,0.6)) !important;border-color:#2fd6e2 !important;box-shadow:0 0 18px rgba(47,214,226,0.4),inset 0 0 14px rgba(47,214,226,0.12);}
+:root[data-theme="arctic"] .row.zone-next{border-color:rgba(124,220,255,0.6);background:linear-gradient(160deg,rgba(60,185,230,0.25),rgba(10,54,70,0.6));}
+:root[data-theme="arctic"] .row.zone-next .ic{background:rgba(124,220,255,0.3);color:#7cdcff;}
+:root[data-theme="arctic"] .row.zone-next .st{color:#7cdcff;}
+:root[data-theme="arctic"] .row.zone-next .pin{background:rgba(124,220,255,0.3);color:#7cdcff;}
+:root[data-theme="arctic"] .hero{background:linear-gradient(150deg,#0e555a 0%,#072936 62%);border:1.5px solid #2fd6e2;box-shadow:0 0 22px rgba(47,214,226,0.35),inset 0 0 20px rgba(47,214,226,0.1);}
+:root[data-theme="arctic"] .hero.standby{background:linear-gradient(150deg,#12536b 0%,#072936 70%);border-color:#2b92b8;box-shadow:none;}
+:root[data-theme="arctic"] .sw.on{box-shadow:0 0 10px rgba(61,242,255,0.6);}
+:root[data-theme="arctic"] .bar-btm{background:rgba(4,22,28,0.88);backdrop-filter:blur(8px);border-top-color:#1f7290;}
+:root[data-theme="arctic"] .btn{background:linear-gradient(135deg,#3df2ff,#1f88ff);box-shadow:0 0 18px rgba(61,242,255,0.35);}
+:root[data-theme="arctic"] .btn-create{background:linear-gradient(135deg,#3df2ff,#1f88ff);}
+:root[data-theme="arctic"] .save-btn-top{background:linear-gradient(135deg,#3df2ff,#1f88ff);}
+:root[data-theme="arctic"] .tab-bar{background:rgba(8,42,55,0.8);border-color:#1f7290;}
+:root[data-theme="arctic"] .tab-btn.on{background:rgba(61,242,255,0.16);color:#3df2ff;box-shadow:inset 0 0 0 1px rgba(61,242,255,0.45);}
+:root[data-theme="arctic"] .modal-header{background:rgba(6,31,40,0.95);}
+:root[data-theme="arctic"] .hchip{background:rgba(6,45,48,0.9);}
+:root[data-theme="arctic"] .hchip.off{background:rgba(56,10,10,0.9);}
+:root[data-theme="arctic"] .brand-mark{box-shadow:0 0 14px rgba(61,242,255,0.55);}
+:root[data-theme="arctic"] .tl-card{background:linear-gradient(160deg,rgba(40,157,200,0.26),rgba(10,54,70,0.6));border-color:#2b92b8;}
+:root[data-theme="arctic"] .qa{background:linear-gradient(160deg,rgba(40,157,200,0.26),rgba(10,54,70,0.6));border-color:#2b92b8;}
+:root[data-theme="black"] svg [fill="#061330" i]{fill:#191a1d;}
+:root[data-theme="black"] svg [stroke="#061330" i]{stroke:#191a1d;}
+:root[data-theme="black"] svg [stop-color="#061330" i]{stop-color:#191a1d;}
+:root[data-theme="black"] svg [fill="#0b1d45" i]{fill:#25272b;}
+:root[data-theme="black"] svg [stroke="#0b1d45" i]{stroke:#25272b;}
+:root[data-theme="black"] svg [stop-color="#0b1d45" i]{stop-color:#25272b;}
+:root[data-theme="black"] svg [fill="#0d4a2b" i]{fill:#4a3a0d;}
+:root[data-theme="black"] svg [stroke="#0d4a2b" i]{stroke:#4a3a0d;}
+:root[data-theme="black"] svg [stop-color="#0d4a2b" i]{stop-color:#4a3a0d;}
+:root[data-theme="black"] svg [fill="#10b981" i]{fill:#b98c10;}
+:root[data-theme="black"] svg [stroke="#10b981" i]{stroke:#b98c10;}
+:root[data-theme="black"] svg [stop-color="#10b981" i]{stop-color:#b98c10;}
+:root[data-theme="black"] svg [fill="#12295a" i]{fill:#32353a;}
+:root[data-theme="black"] svg [stroke="#12295a" i]{stroke:#32353a;}
+:root[data-theme="black"] svg [stop-color="#12295a" i]{stop-color:#32353a;}
+:root[data-theme="black"] svg [fill="#14305f" i]{fill:#36383d;}
+:root[data-theme="black"] svg [stroke="#14305f" i]{stroke:#36383d;}
+:root[data-theme="black"] svg [stop-color="#14305f" i]{stop-color:#36383d;}
+:root[data-theme="black"] svg [fill="#16336b" i]{fill:#3c3f45;}
+:root[data-theme="black"] svg [stroke="#16336b" i]{stroke:#3c3f45;}
+:root[data-theme="black"] svg [stop-color="#16336b" i]{stop-color:#3c3f45;}
+:root[data-theme="black"] svg [fill="#1a8f4d" i]{fill:#8f701a;}
+:root[data-theme="black"] svg [stroke="#1a8f4d" i]{stroke:#8f701a;}
+:root[data-theme="black"] svg [stop-color="#1a8f4d" i]{stop-color:#8f701a;}
+:root[data-theme="black"] svg [fill="#1fd0ff" i]{fill:#ff881f;}
+:root[data-theme="black"] svg [stroke="#1fd0ff" i]{stroke:#ff881f;}
+:root[data-theme="black"] svg [stop-color="#1fd0ff" i]{stop-color:#ff881f;}
+:root[data-theme="black"] svg [fill="#244d99" i]{fill:#595d64;}
+:root[data-theme="black"] svg [stroke="#244d99" i]{stroke:#595d64;}
+:root[data-theme="black"] svg [stop-color="#244d99" i]{stop-color:#595d64;}
+:root[data-theme="black"] svg [fill="#2b57b8" i]{fill:#6a6f79;}
+:root[data-theme="black"] svg [stroke="#2b57b8" i]{stroke:#6a6f79;}
+:root[data-theme="black"] svg [stop-color="#2b57b8" i]{stop-color:#6a6f79;}
+:root[data-theme="black"] svg [fill="#2d63d6" i]{fill:#797f8a;}
+:root[data-theme="black"] svg [stroke="#2d63d6" i]{stroke:#797f8a;}
+:root[data-theme="black"] svg [stop-color="#2d63d6" i]{stop-color:#797f8a;}
+:root[data-theme="black"] svg [fill="#2fe27a" i]{fill:#e2b22f;}
+:root[data-theme="black"] svg [stroke="#2fe27a" i]{stroke:#e2b22f;}
+:root[data-theme="black"] svg [stop-color="#2fe27a" i]{stop-color:#e2b22f;}
+:root[data-theme="black"] svg [fill="#3a64c0" i]{fill:#767b84;}
+:root[data-theme="black"] svg [stroke="#3a64c0" i]{stroke:#767b84;}
+:root[data-theme="black"] svg [stop-color="#3a64c0" i]{stop-color:#767b84;}
+:root[data-theme="black"] svg [fill="#3b82f6" i]{fill:#8f95a2;}
+:root[data-theme="black"] svg [stroke="#3b82f6" i]{stroke:#8f95a2;}
+:root[data-theme="black"] svg [stop-color="#3b82f6" i]{stop-color:#8f95a2;}
+:root[data-theme="black"] svg [fill="#3dff8a" i]{fill:#ffcb3d;}
+:root[data-theme="black"] svg [stroke="#3dff8a" i]{stroke:#ffcb3d;}
+:root[data-theme="black"] svg [stop-color="#3dff8a" i]{stop-color:#ffcb3d;}
+:root[data-theme="black"] svg [fill="#58ff95" i]{fill:#ffd258;}
+:root[data-theme="black"] svg [stroke="#58ff95" i]{stroke:#ffd258;}
+:root[data-theme="black"] svg [stop-color="#58ff95" i]{stop-color:#ffd258;}
+:root[data-theme="black"] svg [fill="#6f8cc0" i]{fill:#93969c;}
+:root[data-theme="black"] svg [stroke="#6f8cc0" i]{stroke:#93969c;}
+:root[data-theme="black"] svg [stop-color="#6f8cc0" i]{stop-color:#93969c;}
+:root[data-theme="black"] svg [fill="#8fe3ff" i]{fill:#ffc38f;}
+:root[data-theme="black"] svg [stroke="#8fe3ff" i]{stroke:#ffc38f;}
+:root[data-theme="black"] svg [stop-color="#8fe3ff" i]{stop-color:#ffc38f;}
+:root[data-theme="black"] svg [fill="#c4f0d4" i]{fill:#f0e4c4;}
+:root[data-theme="black"] svg [stroke="#c4f0d4" i]{stroke:#f0e4c4;}
+:root[data-theme="black"] svg [stop-color="#c4f0d4" i]{stop-color:#f0e4c4;}
+:root[data-theme="black"] svg [fill="#dbe6ff" i]{fill:#ebecef;}
+:root[data-theme="black"] svg [stroke="#dbe6ff" i]{stroke:#ebecef;}
+:root[data-theme="black"] svg [stop-color="#dbe6ff" i]{stop-color:#ebecef;}
+:root[data-theme="forest"] svg [fill="#061330" i]{fill:#0a2c1b;}
+:root[data-theme="forest"] svg [stroke="#061330" i]{stroke:#0a2c1b;}
+:root[data-theme="forest"] svg [stop-color="#061330" i]{stop-color:#0a2c1b;}
+:root[data-theme="forest"] svg [fill="#0b1d45" i]{fill:#113f28;}
+:root[data-theme="forest"] svg [stroke="#0b1d45" i]{stroke:#113f28;}
+:root[data-theme="forest"] svg [stop-color="#0b1d45" i]{stop-color:#113f28;}
+:root[data-theme="forest"] svg [fill="#0d4a2b" i]{fill:#2e4a0d;}
+:root[data-theme="forest"] svg [stroke="#0d4a2b" i]{stroke:#2e4a0d;}
+:root[data-theme="forest"] svg [stop-color="#0d4a2b" i]{stop-color:#2e4a0d;}
+:root[data-theme="forest"] svg [fill="#10b981" i]{fill:#6ab910;}
+:root[data-theme="forest"] svg [stroke="#10b981" i]{stroke:#6ab910;}
+:root[data-theme="forest"] svg [stop-color="#10b981" i]{stop-color:#6ab910;}
+:root[data-theme="forest"] svg [fill="#12295a" i]{fill:#195336;}
+:root[data-theme="forest"] svg [stroke="#12295a" i]{stroke:#195336;}
+:root[data-theme="forest"] svg [stop-color="#12295a" i]{stop-color:#195336;}
+:root[data-theme="forest"] svg [fill="#14305f" i]{fill:#1c583a;}
+:root[data-theme="forest"] svg [stroke="#14305f" i]{stroke:#1c583a;}
+:root[data-theme="forest"] svg [stop-color="#14305f" i]{stop-color:#1c583a;}
+:root[data-theme="forest"] svg [fill="#16336b" i]{fill:#1e6241;}
+:root[data-theme="forest"] svg [stroke="#16336b" i]{stroke:#1e6241;}
+:root[data-theme="forest"] svg [stop-color="#16336b" i]{stop-color:#1e6241;}
+:root[data-theme="forest"] svg [fill="#1a8f4d" i]{fill:#588f1a;}
+:root[data-theme="forest"] svg [stroke="#1a8f4d" i]{stroke:#588f1a;}
+:root[data-theme="forest"] svg [stop-color="#1a8f4d" i]{stop-color:#588f1a;}
+:root[data-theme="forest"] svg [fill="#1fd0ff" i]{fill:#ffff1f;}
+:root[data-theme="forest"] svg [stroke="#1fd0ff" i]{stroke:#ffff1f;}
+:root[data-theme="forest"] svg [stop-color="#1fd0ff" i]{stop-color:#ffff1f;}
+:root[data-theme="forest"] svg [fill="#244d99" i]{fill:#308d5f;}
+:root[data-theme="forest"] svg [stroke="#244d99" i]{stroke:#308d5f;}
+:root[data-theme="forest"] svg [stop-color="#244d99" i]{stop-color:#308d5f;}
+:root[data-theme="forest"] svg [fill="#2b57b8" i]{fill:#39aa72;}
+:root[data-theme="forest"] svg [stroke="#2b57b8" i]{stroke:#39aa72;}
+:root[data-theme="forest"] svg [stop-color="#2b57b8" i]{stop-color:#39aa72;}
+:root[data-theme="forest"] svg [fill="#2d63d6" i]{fill:#3ec582;}
+:root[data-theme="forest"] svg [stroke="#2d63d6" i]{stroke:#3ec582;}
+:root[data-theme="forest"] svg [stop-color="#2d63d6" i]{stop-color:#3ec582;}
+:root[data-theme="forest"] svg [fill="#2fe27a" i]{fill:#8ee22f;}
+:root[data-theme="forest"] svg [stroke="#2fe27a" i]{stroke:#8ee22f;}
+:root[data-theme="forest"] svg [stop-color="#2fe27a" i]{stop-color:#8ee22f;}
+:root[data-theme="forest"] svg [fill="#3a64c0" i]{fill:#47b37d;}
+:root[data-theme="forest"] svg [stroke="#3a64c0" i]{stroke:#47b37d;}
+:root[data-theme="forest"] svg [stop-color="#3a64c0" i]{stop-color:#47b37d;}
+:root[data-theme="forest"] svg [fill="#3b82f6" i]{fill:#4ee399;}
+:root[data-theme="forest"] svg [stroke="#3b82f6" i]{stroke:#4ee399;}
+:root[data-theme="forest"] svg [stop-color="#3b82f6" i]{stop-color:#4ee399;}
+:root[data-theme="forest"] svg [fill="#3dff8a" i]{fill:#a4ff3d;}
+:root[data-theme="forest"] svg [stroke="#3dff8a" i]{stroke:#a4ff3d;}
+:root[data-theme="forest"] svg [stop-color="#3dff8a" i]{stop-color:#a4ff3d;}
+:root[data-theme="forest"] svg [fill="#58ff95" i]{fill:#b1ff58;}
+:root[data-theme="forest"] svg [stroke="#58ff95" i]{stroke:#b1ff58;}
+:root[data-theme="forest"] svg [stop-color="#58ff95" i]{stop-color:#b1ff58;}
+:root[data-theme="forest"] svg [fill="#6f8cc0" i]{fill:#77b898;}
+:root[data-theme="forest"] svg [stroke="#6f8cc0" i]{stroke:#77b898;}
+:root[data-theme="forest"] svg [stop-color="#6f8cc0" i]{stop-color:#77b898;}
+:root[data-theme="forest"] svg [fill="#8fe3ff" i]{fill:#ffff8f;}
+:root[data-theme="forest"] svg [stroke="#8fe3ff" i]{stroke:#ffff8f;}
+:root[data-theme="forest"] svg [stop-color="#8fe3ff" i]{stop-color:#ffff8f;}
+:root[data-theme="forest"] svg [fill="#c4f0d4" i]{fill:#dbf0c4;}
+:root[data-theme="forest"] svg [stroke="#c4f0d4" i]{stroke:#dbf0c4;}
+:root[data-theme="forest"] svg [stop-color="#c4f0d4" i]{stop-color:#dbf0c4;}
+:root[data-theme="forest"] svg [fill="#dbe6ff" i]{fill:#dffbed;}
+:root[data-theme="forest"] svg [stroke="#dbe6ff" i]{stroke:#dffbed;}
+:root[data-theme="forest"] svg [stop-color="#dbe6ff" i]{stop-color:#dffbed;}
+:root[data-theme="arctic"] svg [fill="#061330" i]{fill:#062530;}
+:root[data-theme="arctic"] svg [stroke="#061330" i]{stroke:#062530;}
+:root[data-theme="arctic"] svg [stop-color="#061330" i]{stop-color:#062530;}
+:root[data-theme="arctic"] svg [fill="#0b1d45" i]{fill:#0b3645;}
+:root[data-theme="arctic"] svg [stroke="#0b1d45" i]{stroke:#0b3645;}
+:root[data-theme="arctic"] svg [stop-color="#0b1d45" i]{stop-color:#0b3645;}
+:root[data-theme="arctic"] svg [fill="#0d4a2b" i]{fill:#0d464a;}
+:root[data-theme="arctic"] svg [stroke="#0d4a2b" i]{stroke:#0d464a;}
+:root[data-theme="arctic"] svg [stop-color="#0d4a2b" i]{stop-color:#0d464a;}
+:root[data-theme="arctic"] svg [fill="#10b981" i]{fill:#10aeb9;}
+:root[data-theme="arctic"] svg [stroke="#10b981" i]{stroke:#10aeb9;}
+:root[data-theme="arctic"] svg [stop-color="#10b981" i]{stop-color:#10aeb9;}
+:root[data-theme="arctic"] svg [fill="#12295a" i]{fill:#12475a;}
+:root[data-theme="arctic"] svg [stroke="#12295a" i]{stroke:#12475a;}
+:root[data-theme="arctic"] svg [stop-color="#12295a" i]{stop-color:#12475a;}
+:root[data-theme="arctic"] svg [fill="#14305f" i]{fill:#144b5f;}
+:root[data-theme="arctic"] svg [stroke="#14305f" i]{stroke:#144b5f;}
+:root[data-theme="arctic"] svg [stop-color="#14305f" i]{stop-color:#144b5f;}
+:root[data-theme="arctic"] svg [fill="#16336b" i]{fill:#16546b;}
+:root[data-theme="arctic"] svg [stroke="#16336b" i]{stroke:#16546b;}
+:root[data-theme="arctic"] svg [stop-color="#16336b" i]{stop-color:#16546b;}
+:root[data-theme="arctic"] svg [fill="#1a8f4d" i]{fill:#1a878f;}
+:root[data-theme="arctic"] svg [stroke="#1a8f4d" i]{stroke:#1a878f;}
+:root[data-theme="arctic"] svg [stop-color="#1a8f4d" i]{stop-color:#1a878f;}
+:root[data-theme="arctic"] svg [fill="#1fd0ff" i]{fill:#1f88ff;}
+:root[data-theme="arctic"] svg [stroke="#1fd0ff" i]{stroke:#1f88ff;}
+:root[data-theme="arctic"] svg [stop-color="#1fd0ff" i]{stop-color:#1f88ff;}
+:root[data-theme="arctic"] svg [fill="#244d99" i]{fill:#247a99;}
+:root[data-theme="arctic"] svg [stroke="#244d99" i]{stroke:#247a99;}
+:root[data-theme="arctic"] svg [stop-color="#244d99" i]{stop-color:#247a99;}
+:root[data-theme="arctic"] svg [fill="#2b57b8" i]{fill:#2b92b8;}
+:root[data-theme="arctic"] svg [stroke="#2b57b8" i]{stroke:#2b92b8;}
+:root[data-theme="arctic"] svg [stop-color="#2b57b8" i]{stop-color:#2b92b8;}
+:root[data-theme="arctic"] svg [fill="#2d63d6" i]{fill:#2da9d6;}
+:root[data-theme="arctic"] svg [stroke="#2d63d6" i]{stroke:#2da9d6;}
+:root[data-theme="arctic"] svg [stop-color="#2d63d6" i]{stop-color:#2da9d6;}
+:root[data-theme="arctic"] svg [fill="#2fe27a" i]{fill:#2fd6e2;}
+:root[data-theme="arctic"] svg [stroke="#2fe27a" i]{stroke:#2fd6e2;}
+:root[data-theme="arctic"] svg [stop-color="#2fe27a" i]{stop-color:#2fd6e2;}
+:root[data-theme="arctic"] svg [fill="#3a64c0" i]{fill:#3a9cc0;}
+:root[data-theme="arctic"] svg [stroke="#3a64c0" i]{stroke:#3a9cc0;}
+:root[data-theme="arctic"] svg [stop-color="#3a64c0" i]{stop-color:#3a9cc0;}
+:root[data-theme="arctic"] svg [fill="#3b82f6" i]{fill:#3bc4f6;}
+:root[data-theme="arctic"] svg [stroke="#3b82f6" i]{stroke:#3bc4f6;}
+:root[data-theme="arctic"] svg [stop-color="#3b82f6" i]{stop-color:#3bc4f6;}
+:root[data-theme="arctic"] svg [fill="#3dff8a" i]{fill:#3df2ff;}
+:root[data-theme="arctic"] svg [stroke="#3dff8a" i]{stroke:#3df2ff;}
+:root[data-theme="arctic"] svg [stop-color="#3dff8a" i]{stop-color:#3df2ff;}
+:root[data-theme="arctic"] svg [fill="#58ff95" i]{fill:#58f4ff;}
+:root[data-theme="arctic"] svg [stroke="#58ff95" i]{stroke:#58f4ff;}
+:root[data-theme="arctic"] svg [stop-color="#58ff95" i]{stop-color:#58f4ff;}
+:root[data-theme="arctic"] svg [fill="#6f8cc0" i]{fill:#6faac0;}
+:root[data-theme="arctic"] svg [stroke="#6f8cc0" i]{stroke:#6faac0;}
+:root[data-theme="arctic"] svg [stop-color="#6f8cc0" i]{stop-color:#6faac0;}
+:root[data-theme="arctic"] svg [fill="#8fe3ff" i]{fill:#8fc3ff;}
+:root[data-theme="arctic"] svg [stroke="#8fe3ff" i]{stroke:#8fc3ff;}
+:root[data-theme="arctic"] svg [stop-color="#8fe3ff" i]{stop-color:#8fc3ff;}
+:root[data-theme="arctic"] svg [fill="#c4f0d4" i]{fill:#c4edf0;}
+:root[data-theme="arctic"] svg [stroke="#c4f0d4" i]{stroke:#c4edf0;}
+:root[data-theme="arctic"] svg [stop-color="#c4f0d4" i]{stop-color:#c4edf0;}
+:root[data-theme="arctic"] svg [fill="#dbe6ff" i]{fill:#dbf5ff;}
+:root[data-theme="arctic"] svg [stroke="#dbe6ff" i]{stroke:#dbf5ff;}
+:root[data-theme="arctic"] svg [stop-color="#dbe6ff" i]{stop-color:#dbf5ff;}
+:root[data-theme="black"] body{background:#000 !important;}
+:root[data-theme="black"] .field{background:linear-gradient(160deg,#1a1a1a,#050505);border-color:#3a3a3a !important;}
+:root[data-theme="black"] .field svg>rect:first-child,:root[data-theme="black"] .field svg [fill="#061330"]{fill:#050505;}
+.qa i{display:block;font-size:17px;margin-bottom:6px;color:var(--accent);}
+.qa:active{transform:scale(0.96);}
+.gauge-box{display:flex;align-items:center;gap:6px;padding:8px 14px 2px;}
+.gauge-box svg{width:62%;max-width:230px;flex-shrink:0;}
+.gauge-side{flex:1;font-size:11px;line-height:1.7;color:var(--muted);}
+.gauge-side b{display:block;font-size:13px;color:var(--ink);}
+.gdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;}
+.field{padding:10px;background:linear-gradient(160deg,rgba(40,90,200,0.22),rgba(6,19,48,0.9));}
+.field-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:9px;}
+.field-chip,.field-wx{position:static !important;max-width:none;}
+.field svg{border-radius:14px;border:1px solid #2b57b8;}
+.lastrun{font-size:9.5px;color:var(--faint);margin-top:3px;font-weight:600;}
+.lastrun:empty{display:none;}
+.row.on .lastrun{display:none;}
+</style>
+</head>
+<body>
+
+<div id="login-screen">
+  <div class="login-card">
+    <i class="fa-solid fa-shield-halved"></i>
+    <h2 id="login-title">SIP Console</h2>
+    <p>Restricted access. Please authenticate.</p>
+    <input type="email" id="login-email" placeholder="Email Address">
+    <input type="password" id="login-pass" placeholder="Password">
+    <button class="btn-login" onclick="loginUser()"><i class="fa-solid fa-lock-open"></i> Access Console</button>
+    <div id="login-error">Invalid credentials.</div>
+  </div>
+</div>
+
+<div id="main-app">
+  <div class="header">
+    <div class="brand">
+      <div class="brand-mark"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke-width="2.3"><path d="M12 2C8 8 5 11.5 5 15a7 7 0 0014 0c0-3.5-3-7-7-13z"/></svg></div>
+      <div class="brand-txt"><div class="t" id="app-title">SIP Console</div><div class="s" id="sys-clock">--:--:--</div><div class="wl" id="weather-loc-line"><i class="fa-solid fa-sun" id="weather-icon" style="color:var(--accent);"></i><span id="weather-temp">--&deg;C</span><span class="wl-sep">&middot;</span><span id="weather-wind"><i class="fa-solid fa-wind" style="font-size:8px;"></i> -- km/h</span><span class="wl-sep">&middot;</span><span id="weather-location">Location not set</span></div></div>
+    </div>
+    <div class="header-right">
+      <div class="hchip" id="wifi-display" style="min-width:0;"><i class="fa-solid fa-wifi" style="font-size:10px;"></i><span>-- dBm</span></div>
+      <button class="hchip theme-btn" id="install-btn" style="display:none;" onclick="installApp()" title="Install app"><i class="fa-solid fa-download"></i><span>Install</span></button>
+      <button class="hchip theme-btn" onclick="cycleTheme()" title="Switch theme"><i class="fa-solid fa-palette"></i><span id="theme-name-label">Neon</span></button>
+      <div class="hchip status-offline" id="heartbeat-display"><div class="dot"></div>OFFLINE</div>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <div class="fault-banner" id="fault-banner"></div>
+
+    <div class="recovery" id="recovery-ui">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div style="width:30px;height:30px;border-radius:9px;background:var(--accent-line);color:var(--accent);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fa-solid fa-clock-rotate-left"></i></div>
+        <div>
+          <div style="font-weight:800;">Time-resume pending</div>
+          <div style="font-weight:500;margin-top:2px;" id="pending-zone-name">No task</div>
+          <div style="font-weight:500;margin-top:1px;font-family:'JetBrains Mono',monospace;font-size:10.5px;" id="pending-time-left">00:00 left</div>
+        </div>
+      </div>
+      <label class="sw" id="resume-toggle-wrap"><input type="checkbox" id="resume-toggle" style="display:none;"></label>
+    </div>
+
+    <div class="field" id="field-banner"><div class="field-top"><div class="field-chip idle" id="field-chip"></div><div class="field-wx" id="field-wx">--</div></div><div id="field-svg"></div></div>
+
+    <div class="hero" id="hero-card">
+      <div class="h-row">
+        <div>
+          <div class="h-eyebrow"><div class="dot"></div><span id="hero-eyebrow">Now irrigating</span></div>
+          <div class="h-zone" id="hero-zone-tag">ZONE 03</div>
+          <div class="h-name" id="hero-name">Coconut block 1</div>
+          <div class="h-tags">
+            <div class="h-tag live" id="hero-pump-tag"><span class="mini-dot"></span>Pump running</div>
+            <div class="h-tag" id="hero-fert-tag">Fertigation idle</div>
+          </div>
+        </div>
+        <div class="ring-w" id="hero-ring-wrap">
+          <svg width="64" height="64"><circle cx="32" cy="32" r="27" stroke="rgba(255,255,255,0.14)" stroke-width="5.5" fill="none"/><circle id="hero-ring-fill" cx="32" cy="32" r="27" stroke="var(--hero-accent)" stroke-width="5.5" fill="none" stroke-dasharray="169.6" stroke-dashoffset="169.6" stroke-linecap="round"/></svg>
+          <div class="ring-t"><div class="p" id="hero-pct">0%</div><div class="q">done</div></div>
+        </div>
+      </div>
+      <div class="h-foot" id="hero-foot">
+        <div class="h-time" id="hero-time">00:00<span>left</span></div>
+        <div class="h-next"><div class="l" id="hero-next-lbl">Up next</div><div class="v" id="hero-next-name">--</div></div>
+      </div>
+    </div>
+
+    <div class="sec" style="margin-top:14px;"><h3>Today's timeline</h3><span class="c" id="tl-label">--</span></div>
+    <div class="tl-card"><div id="today-timeline"></div></div>
+
+    <div class="quick">
+      <div class="qa" onclick="openScheduleHub()"><i class="fa-solid fa-sliders"></i>Automations</div>
+      <div class="qa" onclick="runBackwashNow()"><i class="fa-solid fa-recycle"></i>Backwash</div>
+      <div class="qa" onclick="openScheduleHub();switchHubTab('protection')"><i class="fa-solid fa-shield-halved"></i>Protection</div>
+      <div class="qa" onclick="openScheduleHub();switchHubTab('history')"><i class="fa-solid fa-clock-rotate-left"></i>History</div>
+    </div>
+
+    <!-- MAIN POWER TELEMETRY -->
+    <div class="power">
+      <div class="pw-head" style="cursor:pointer;" onclick="togglePowerTelemetry()">
+        <div class="t"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M13 2L4.1 13.4a.8.8 0 00.6 1.3h6.1l-1.4 7.3 8.9-11.4a.8.8 0 00-.6-1.3h-6.1z"/></svg>Main Power</div>
+        <div class="pw-status" id="pw-status-line">PROT -- &middot; RESUME -- <i class="fa-solid fa-chevron-up" id="power-chevron" style="margin-left:3px;"></i></div>
+      </div>
+      <div id="power-body">
+        <div class="gauge-box" id="volt-gauge"></div>
+        <div class="telemetry-row">
+          <div class="tbox" style="border-left-color:var(--ph-r)">
+            <div class="tbox-lbl"><i class="fa-solid fa-bolt" style="color:var(--ph-r)"></i> Voltage</div>
+            <div class="tbox-val" id="val-volt">-- <small>V</small></div>
+            <div class="tbox-bar"><i id="bar-volt" style="background:var(--ph-r)"></i></div>
+          </div>
+          <div class="tbox" style="border-left-color:var(--green)">
+            <div class="tbox-lbl"><i class="fa-solid fa-plug" style="color:var(--green)"></i> Amps</div>
+            <div class="tbox-val" id="val-curr">-- <small>A</small></div>
+            <div class="tbox-bar"><i id="bar-curr" style="background:var(--green)"></i><div class="lim" id="amp-limit-marker"></div></div>
+          </div>
+        </div>
+        <div style="padding:0 12px 13px;display:flex;justify-content:flex-end;">
+          <div class="pw-ok" id="pw-volt-badge"><div class="dot"></div>--</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec"><h3>Live dashboard</h3><span class="c" id="live-count">0 ACTIVE</span></div>
+    <div class="list" id="irr-grid"></div>
+    <div class="list" id="fert-grid"></div>
+
+  </div>
+
+  <div class="bar-btm">
+    <button class="btn" onclick="openScheduleHub()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Automations &amp; settings</button>
+    <button class="btn-x" onclick="triggerManualEmergencyStop()" title="Emergency stop"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 2v10M18.4 6.6a9 9 0 11-12.8 0"/></svg></button>
+  </div>
+
+  <!-- ================= AUTOMATIONS HUB (TABS) ================= -->
+  <div class="modal" id="scheduleHubModal">
+    <div class="modal-header">
+      <h2>Automations &amp; Config</h2>
+      <button class="close-btn" onclick="closeScheduleHub()"><i class="fa-solid fa-arrow-left"></i> Back</button>
+    </div>
+    <div class="container">
+      <div class="tab-bar" id="hub-tab-bar">
+        <button class="tab-btn on" onclick="switchHubTab('schedules')"><i class="fa-solid fa-clock"></i> Schedules</button>
+        <button class="tab-btn" onclick="switchHubTab('backwash')"><i class="fa-solid fa-recycle"></i> Backwash</button>
+        <button class="tab-btn" onclick="switchHubTab('protection')"><i class="fa-solid fa-shield-halved"></i> Protection</button>
+        <button class="tab-btn" onclick="switchHubTab('labels')"><i class="fa-solid fa-tags"></i> Labels</button>
+        <button class="tab-btn" onclick="switchHubTab('visibility')"><i class="fa-solid fa-thumbtack"></i> Pin to tab</button>
+        <button class="tab-btn" onclick="switchHubTab('history')"><i class="fa-solid fa-clock-rotate-left"></i> History</button>
+      </div>
+
+      <div class="tab-panel on" id="tab-panel-schedules">
+                <div id="active-schedules-list"><p style="text-align:center;color:var(--faint);margin-top:20px;">Loading data...</p></div>
+        <button class="btn-create" onclick="openScheduleCreator()"><i class="fa-solid fa-plus"></i> Create new schedule</button>
+
+        <div class="setup-card">
+          <h3><i class="fa-solid fa-droplet-slash" style="color:var(--accent)"></i> Water budget</h3>
+          <p class="label-hint" style="margin-top:-6px;">Temporarily scale every schedule's watering duration up or down &mdash; handy after rain, without editing each one. Doesn't change your saved schedule minutes, only how long they actually run.</p>
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
+            <input type="range" id="water-budget-slider" min="50" max="150" value="100" step="5" style="flex:1;" oninput="document.getElementById('water-budget-val').innerText=this.value+'%'">
+            <span id="water-budget-val" style="font-family:'JetBrains Mono',monospace;font-weight:800;min-width:46px;text-align:right;">100%</span>
+          </div>
+          <button class="btn-create" style="margin-bottom:0;" onclick="applyWaterBudget()"><i class="fa-solid fa-check"></i> Apply budget</button>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-panel-backwash">
+        <div class="setup-card">
+          <h3><i class="fa-solid fa-recycle" style="color:var(--accent)"></i> Backwash (flush) configuration</h3>
+          <div class="input-group"><span>Enable auto-backwash</span><label class="sw" id="bw-toggle-wrap"><input type="checkbox" id="bw-toggle" style="display:none;"></label></div>
+          <div class="input-group"><span>Run time</span><input type="time" id="bw-time" value="00:00" style="width:120px;"></div>
+          <div class="input-group"><span>Duration (mins)</span><input type="number" id="bw-dur" value="5" min="1" style="width:80px;"></div>
+          <div style="margin-top:6px;"><span style="font-size:12.5px;font-weight:600;color:var(--muted);display:block;margin-bottom:6px;">Execution days</span><div class="day-selector" id="bw-days"></div></div>
+          <button class="btn-create" style="margin-bottom:0;" onclick="saveBackwashConfig()"><i class="fa-solid fa-floppy-disk"></i> Save backwash settings</button>
+        </div>
+        <button class="btn-create" style="margin-bottom:0;background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-line);" onclick="runBackwashNow()"><i class="fa-solid fa-play"></i> Run backwash now</button>
+      </div>
+
+      <div class="tab-panel" id="tab-panel-protection">
+        <!-- MAIN MOTOR PROTECTION -->
+        <div class="setup-card">
+          <h3><i class="fa-solid fa-shield-halved" style="color:var(--accent)"></i> Main Motor Protection</h3>
+          <p class="label-hint" style="margin-top:-6px;">Voltage and current are read by a single PZEM-004T v3 (one phase to neutral). Set the voltage limits for about 230 V, e.g. 180&ndash;260.</p>
+          <div class="input-group"><span>Enable hardware protection</span><label class="sw" id="prot-toggle-wrap"><input type="checkbox" id="prot-toggle" style="display:none;"></label></div>
+          <div class="input-group"><span>Voltage limits (V)</span><div style="display:flex;align-items:center;gap:8px;"><input type="number" id="prot-min-v" placeholder="Min" style="width:64px;"><span style="color:var(--faint);">&ndash;</span><input type="number" id="prot-max-v" placeholder="Max" style="width:64px;"></div></div>
+          <div class="input-group" style="margin-bottom:0;"><span>Current limits (A)</span><div style="display:flex;align-items:center;gap:8px;"><input type="number" id="prot-min-a" step="0.1" placeholder="Dry" style="width:64px;"><span style="color:var(--faint);">&ndash;</span><input type="number" id="prot-max-a" step="0.1" placeholder="Over" style="width:64px;"></div></div>
+          <div class="input-group" style="margin-top:13px;margin-bottom:0;"><span><i class="fa-solid fa-clock-rotate-left" style="color:var(--accent);margin-right:6px;"></i>Time-resume after fault clears</span><label class="sw" id="prot-resume-toggle-wrap"><input type="checkbox" id="prot-resume-toggle" style="display:none;"></label></div>
+          <button class="btn-create" style="margin-bottom:0;margin-top:14px;" onclick="saveProtectionLimits()"><i class="fa-solid fa-floppy-disk"></i> Save Limits</button>
+        </div>
+
+        <div class="setup-card">
+          <h3><i class="fa-solid fa-microchip" style="color:var(--accent)"></i> System health</h3>
+          <div class="input-group"><span>Free memory</span><span id="free-heap-val" style="font-family:'JetBrains Mono',monospace;font-weight:800;color:var(--ink);">-- KB</span></div>
+          <button class="btn-create" style="margin-bottom:0;background:var(--red-soft);color:var(--red);border:1px solid var(--red-line);" onclick="showRestartConfirm()"><i class="fa-solid fa-power-off"></i> Restart device</button>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-panel-labels">
+        <div class="setup-card">
+          <h3><i class="fa-solid fa-signature" style="color:var(--accent)"></i> App name</h3>
+          <input type="text" id="app-name-input" maxlength="24" placeholder="SIP Console" autocomplete="off">
+          <p class="label-hint" style="margin-top:9px;">Shown in the header and used as the installed app's name (e.g. your farm name). A name already on your phone's home screen changes only after you remove the app and add it again.</p>
+          <button class="btn-create" style="margin-bottom:0;" onclick="saveAppName()"><i class="fa-solid fa-floppy-disk"></i> Save name</button>
+          <button class="btn-create" id="install-app-btn" style="margin-bottom:0;margin-top:10px;display:none;" onclick="installApp()"><i class="fa-solid fa-download"></i> Install app on this phone</button>
+          <p class="label-hint" id="install-app-hint" style="margin-top:9px;margin-bottom:0;"></p>
+        </div>
+        <div class="setup-card">
+          <h3><i class="fa-solid fa-location-dot" style="color:var(--accent)"></i> Farm location</h3>
+          <div style="position:relative;">
+            <input type="text" id="loc-search-input" placeholder="Search for a city or place..." autocomplete="off" oninput="onLocationSearchInput()">
+            <div id="loc-suggestions" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--card);border:1px solid var(--border);border-radius:10px;margin-top:4px;max-height:220px;overflow-y:auto;z-index:20;box-shadow:var(--shadow);"></div>
+          </div>
+          <p class="label-hint" style="margin-top:9px;margin-bottom:0;">Selected: <strong id="loc-selected-display" style="color:var(--ink);">Not set</strong></p>
+        </div>
+        <div class="setup-card">
+          <h3><i class="fa-solid fa-tags" style="color:var(--accent)"></i> Rename zones &amp; compartments</h3>
+          <span style="font-size:12px;color:var(--muted);font-weight:700;display:block;margin-bottom:8px;">Irrigation zones</span>
+          <div id="labels-zone-container"></div>
+          <span style="font-size:12px;color:var(--muted);font-weight:700;display:block;margin:14px 0 8px;">Fertilizer compartments</span>
+          <div id="labels-fert-container"></div>
+          <button class="btn-create" style="margin-bottom:0;margin-top:14px;" onclick="saveSystemLabels()"><i class="fa-solid fa-floppy-disk"></i> Save location &amp; labels</button>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-panel-visibility" style="margin-bottom:30px;">
+        <div class="setup-card">
+          <h3><i class="fa-solid fa-thumbtack" style="color:var(--accent)"></i> Pin to tab</h3>
+          <p class="label-hint" style="margin-top:-6px;">Pin a zone or compartment ON here to show it on the front dashboard. Everything stays OFF (hidden) by default until you pin it.</p>
+          <span style="font-size:12px;color:var(--muted);font-weight:700;display:block;margin-bottom:8px;">Irrigation zones</span>
+          <div id="visibility-zone-container"></div>
+          <span style="font-size:12px;color:var(--muted);font-weight:700;display:block;margin:14px 0 8px;">Fertilizer compartments</span>
+          <div id="visibility-fert-container"></div>
+          <button class="btn-create" style="margin-bottom:0;margin-top:14px;" onclick="saveVisibility()"><i class="fa-solid fa-floppy-disk"></i> Save pins</button>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-panel-history" style="margin-bottom:30px;">
+        <div class="setup-card">
+          <h3><i class="fa-solid fa-chart-simple" style="color:var(--accent)"></i> This week</h3>
+          <div style="display:flex;justify-content:space-around;text-align:center;">
+            <div><div style="font-size:21px;font-weight:800;font-family:'JetBrains Mono',monospace;" id="wk-total-mins">0</div><div style="font-size:9px;color:var(--faint);font-weight:700;text-transform:uppercase;letter-spacing:0.4px;margin-top:3px;">Minutes</div></div>
+            <div><div style="font-size:21px;font-weight:800;font-family:'JetBrains Mono',monospace;" id="wk-zones-used">0</div><div style="font-size:9px;color:var(--faint);font-weight:700;text-transform:uppercase;letter-spacing:0.4px;margin-top:3px;">Zones used</div></div>
+            <div><div style="font-size:21px;font-weight:800;font-family:'JetBrains Mono',monospace;" id="wk-interrupted">0</div><div style="font-size:9px;color:var(--faint);font-weight:700;text-transform:uppercase;letter-spacing:0.4px;margin-top:3px;">Interrupted</div></div>
+          </div>
+        </div>
+        <div class="setup-card">
+          <h3><i class="fa-solid fa-chart-column" style="color:var(--accent)"></i> Last 7 days</h3>
+          <p class="label-hint" style="margin-top:-6px;">Minutes watered per zone, per day.</p>
+          <div id="history-chart" style="width:100%;"></div>
+          <div id="history-chart-legend" style="display:flex;flex-wrap:wrap;margin-top:10px;"></div>
+        </div>
+        <div class="setup-card">
+          <h3><i class="fa-solid fa-clock-rotate-left" style="color:var(--accent)"></i> Watering history</h3>
+          <p class="label-hint" style="margin-top:-6px;">Shows the most recent runs logged by the controller under <code>history/</code> in Firebase &mdash; zone, start time, duration and fertilizer used.</p>
+          <div id="watering-history-list"><p style="text-align:center;color:var(--faint);margin-top:20px;">Loading data...</p></div>
+          <div style="display:flex;gap:8px;margin-top:14px;">
+            <button class="btn-create" style="margin-bottom:0;flex:1;" onclick="exportHistoryCSV()"><i class="fa-solid fa-file-arrow-down"></i> Export CSV</button>
+            <button class="btn-create" style="margin-bottom:0;flex:1;background:var(--red-soft);color:var(--red);border:1px solid var(--red-line);" onclick="clearWateringHistory()"><i class="fa-solid fa-trash"></i> Clear history</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= SCHEDULE CREATOR ================= -->
+  <div class="modal" id="scheduleCreatorModal">
+    <div class="modal-header">
+      <h2 id="scheduleModalTitle">Create schedule</h2>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button class="save-btn-top" onclick="saveSchedule()"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+        <button class="close-btn" onclick="closeScheduleCreator()">Cancel</button>
+      </div>
+    </div>
+    <div class="container" style="padding-top:14px;">
+      <div class="setup-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <h3 style="margin:0;border:none;padding:0;">Start times (max 5)</h3>
+          <button class="btn-cancel" style="padding:7px 12px;font-size:12px;border-radius:8px;border:none;font-weight:700;cursor:pointer;background:var(--soft);color:var(--ink);" onclick="addStartTime()"><i class="fa-solid fa-plus"></i> Add time</button>
+        </div>
+        <div id="start-times-container" style="display:flex;flex-direction:column;gap:9px;"></div>
+      </div>
+      <div class="setup-card"><h3>Watering days</h3><div class="day-selector" id="master-days"></div></div>
+      <div class="setup-card">
+        <h3>Zone &amp; compartment matrix</h3>
+        <p style="font-size:12.5px;color:var(--muted);margin-bottom:16px;line-height:1.5;">Set base watering time per zone. Add up to 5 fertilizer injections per zone.</p>
+        <div id="zone-config-container"></div>
+      </div>
+      <button class="btn-create" id="btn-save-schedule" onclick="saveSchedule()" style="margin-bottom:50px;"><i class="fa-solid fa-check"></i> Save schedule</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="manualTimerOverlay">
+    <div class="mini-modal">
+      <h3 id="manualTimerTitle">Manual override</h3>
+      <p id="manualTimerDesc">Enter run duration in minutes. Leave as 0 for continuous run.</p>
+      <div class="center-wrap"><input type="number" id="manualTimerMins" min="0" value="10"></div>
+      <div class="mini-modal-btns"><button class="btn-cancel" onclick="cancelManualTimer()">Cancel</button><button class="btn-confirm" id="manualTimerConfirmBtn" onclick="confirmManualTimer()">Start</button></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="criticalAlertOverlay">
+    <div class="mini-modal">
+      <h3><i class="fa-solid fa-triangle-exclamation"></i> Emergency trip</h3>
+      <p id="criticalAlertDesc" style="font-weight:600;">The system was halted manually.</p>
+      <p style="font-size:11px;color:#8b98ae;margin-bottom:22px;">Pumps and valves have been safely locked. This will auto-clear shortly.</p>
+      <div class="mini-modal-btns"><button class="btn-confirm" onclick="clearEmergencyStop()" style="width:100%;"><i class="fa-solid fa-xmark"></i> Close alert</button></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="confirmEStopOverlay">
+    <div class="mini-modal" style="border-color:#f87171;">
+      <h3 style="color:#f87171;"><i class="fa-solid fa-triangle-exclamation"></i> Emergency stop?</h3>
+      <p style="font-size:12.5px;color:#8b98ae;margin-bottom:22px;">This halts all pumps and valves right away and clears every queue. You'll need to manually clear it afterward from this screen.</p>
+      <div class="mini-modal-btns">
+        <button class="btn-cancel" onclick="document.getElementById('confirmEStopOverlay').style.display='none'">Cancel</button>
+        <button class="btn-confirm" style="background:#f87171;color:#2b0a0a;" onclick="confirmEmergencyStop()"><i class="fa-solid fa-power-off"></i> Stop now</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="confirmRestartOverlay">
+    <div class="mini-modal" style="border-color:#f87171;">
+      <h3 style="color:#f87171;"><i class="fa-solid fa-power-off"></i> Restart device?</h3>
+      <p style="font-size:12.5px;color:#8b98ae;margin-bottom:22px;">The controller will reboot in a few seconds. Any zone, fertigation, or backwash running right now will be interrupted.</p>
+      <div class="mini-modal-btns">
+        <button class="btn-cancel" onclick="document.getElementById('confirmRestartOverlay').style.display='none'">Cancel</button>
+        <button class="btn-confirm" style="background:#f87171;color:#2b0a0a;" onclick="confirmRestartDevice()"><i class="fa-solid fa-power-off"></i> Restart</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="autoRecoveryOverlay">
+    <div class="mini-modal">
+      <h3><i class="fa-solid fa-bolt"></i> Power fault detected</h3>
+      <p id="autoRecoveryDesc" style="font-weight:600;"></p>
+      <div style="background:rgba(0,0,0,0.25);padding:14px;border-radius:9px;margin-bottom:18px;">
+        <p style="font-size:11.5px;color:#fff;margin:0;"><i class="fa-solid fa-stopwatch fa-spin"></i> Hardware is locked. Monitoring power for 30s of stability before auto-resuming.</p>
+      </div>
+      <button class="btn-cancel" onclick="document.getElementById('autoRecoveryOverlay').style.display='none'" style="width:100%;"><i class="fa-solid fa-xmark"></i> Close alert</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ===================== FIREBASE ===================== */
+const loginScreen = document.getElementById('login-screen');
+const mainApp = document.getElementById('main-app');
+const loginError = document.getElementById('login-error');
+
+const firebaseConfig = {
+  apiKey: "AIzaSyC33FfxDkOGVY07P58XtO_NeZ-Z_93mxGQ",
+  databaseURL: "https://smart-irrigation-system-2c5d3-default-rtdb.asia-southeast1.firebasedatabase.app"
+};
+
+let auth, db;
+const firebaseSdkLoaded = (typeof firebase !== 'undefined');
+
+if (firebaseSdkLoaded) {
+  firebase.initializeApp(firebaseConfig);
+  auth = firebase.auth();
+  db = firebase.database();
+} else {
+  loginScreen.querySelector('.login-card').innerHTML = `
+    <i class="fa-solid fa-wifi" style="color:#f87171;"></i>
+    <h2>Can't reach Firebase</h2>
+    <p style="margin-bottom:0;">This page needs an active internet connection to load the Firebase SDK.</p>`;
+  auth = { onAuthStateChanged: function(){ }, signInWithEmailAndPassword: function(){ return { catch: function(cb){ cb({message:'Offline'}); } }; } };
+  const offlineRef = { on:function(){}, once:function(){ return Promise.resolve({val:function(){return 0;}}); }, update:function(){ return Promise.resolve(); }, set:function(){ return Promise.resolve(); } };
+  db = { ref: function(){ return offlineRef; } };
+}
+
+/* ===================== THEME CYCLER ===================== */
+const THEMES = ['neon','black','forest','arctic','graphite','light'];
+const THEME_LABELS = { neon:'Neon', black:'Black', forest:'Forest', arctic:'Arctic', graphite:'Graphite', light:'Light' };
+let themeIdx = 0;
+function renderThemeLabel(){
+  let lbl=document.getElementById('theme-name-label');
+  if(lbl) lbl.innerText = THEME_LABELS[THEMES[themeIdx]] || THEMES[themeIdx];
+}
+(function initTheme(){
+  const saved = localStorage.getItem('sipTheme');
+  if (saved && THEMES.includes(saved)) themeIdx = THEMES.indexOf(saved);
+  document.documentElement.setAttribute('data-theme', THEMES[themeIdx]);
+  renderThemeLabel();
+})();
+function cycleTheme(){
+  themeIdx = (themeIdx + 1) % THEMES.length;
+  document.documentElement.setAttribute('data-theme', THEMES[themeIdx]);
+  localStorage.setItem('sipTheme', THEMES[themeIdx]);
+  renderThemeLabel();
+}
+
+/* ===================== STATE ===================== */
+const ZONE_COUNT = 7;
+const FERT_COUNT = 5;
+let currentSysState = {};
+let localSchedules = {};
+let zoneLabels = Array.from({length: ZONE_COUNT}, (_, i) => `Zone ${i+1}`);
+let fertLabels = Array.from({length: FERT_COUNT}, (_, i) => `Compartment ${i+1}`);
+let zoneEnabled = Array(ZONE_COUNT).fill(false);
+let fertEnabled = Array(FERT_COUNT).fill(false);
+let pendingManualType = "";
+let pendingManualId = 0;
+let editingSlotKey = null;
+let currentInterlockReason = 0;
+let alertTimeout, interlockTimeout;
+let irrProgressState = {}; 
+let fertProgressState = {};
+let bwDurationMins = 5;
+let powerDetailOpen = true;
+let farmLocation = '';
+let lastKnownLat, lastKnownLon;
+
+/* ===================== PROGRESS (refresh-safe) =====================
+   Total run time comes from the controller (activeIrrTotal / activeFertTotal),
+   so the ring/bars keep the right percentage after a page refresh instead of restarting at 0%.
+   If the controller doesn't send a valid total (old firmware), fall back to the old local estimate. */
+function calcProgress(store, key, stopSec, serverTotal, nowSec){
+  let remain = Math.max(stopSec - nowSec, 0);
+  let total;
+  if(serverTotal > 0 && serverTotal >= remain){ total = serverTotal; }
+  else {
+    let st = store[key];
+    if(!st || st.stop !== stopSec){ st = store[key] = { stop: stopSec, total: Math.max(remain,1) }; }
+    total = st.total;
+  }
+  let pct = Math.min(100, Math.max(0, ((total - remain) / total) * 100));
+  return { remain: remain, total: total, pct: pct };
+}
+
+/* ===================== ZONE / FERT ROW GENERATION ===================== */
+for(let i=1;i<=ZONE_COUNT;i++){
+  document.getElementById('irr-grid').innerHTML += `<div class="row" id="card-irr-${i}">
+    <div class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2C8 8 5 11.5 5 15a7 7 0 0014 0c0-3.5-3-7-7-13z"/></svg></div>
+    <div class="bd">
+      <div class="nm-row"><span class="nm" id="title-irr-${i}">Zone ${i}</span></div>
+      <div class="st" id="status-irr-${i}">Standby</div>
+      <div class="lastrun" id="last-irr-${i}"></div>
+      <div class="pb"><div class="pf" id="progress-irr-${i}"></div></div>
+    </div>
+    <div class="right-col"><div class="tleft" id="time-irr-${i}" style="display:none;"></div><div class="sw" id="toggle-irr-${i}" onclick="handleManualIrrClick(${i})"></div></div>
+  </div>`;
+}
+for(let i=1;i<=FERT_COUNT;i++){
+  document.getElementById('fert-grid').innerHTML += `<div class="row fert" id="card-fert-${i}">
+    <div class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3h6M10 3v5.5L5.5 18a2 2 0 001.8 3h9.4a2 2 0 001.8-3L14 8.5V3"/></svg></div>
+    <div class="bd">
+      <div class="nm-row"><span class="nm" id="title-fert-${i}">Compartment ${i}</span><span class="pin">C0${i}</span></div>
+      <div class="st" id="status-fert-${i}">Standby</div>
+      <div class="pb"><div class="pf" id="progress-fert-${i}"></div></div>
+    </div>
+    <div class="right-col"><div class="tleft" id="time-fert-${i}" style="display:none;"></div><div class="sw" id="toggle-fert-${i}" onclick="handleManualFertClick(${i})"></div></div>
+  </div>`;
+}
+
+function rebuildLabelUI(){
+  let z='', f='';
+  for(let i=0;i<ZONE_COUNT;i++) z+=`<div class="label-row"><input type="text" id="z-rename-${i}" placeholder="Zone ${i+1}"></div>`;
+  for(let i=0;i<FERT_COUNT;i++) f+=`<div class="label-row"><input type="text" id="f-rename-${i}" placeholder="Compartment ${i+1}"></div>`;
+  document.getElementById('labels-zone-container').innerHTML = z;
+  document.getElementById('labels-fert-container').innerHTML = f;
+}
+rebuildLabelUI();
+
+function rebuildVisibilityUI(){
+  let z='', f='';
+  for(let i=0;i<ZONE_COUNT;i++) z+=`<div class="input-group" style="margin-bottom:8px;"><span id="vis-zname-${i}">Zone ${i+1}</span><label class="sw" id="vis-z-wrap-${i}"><input type="checkbox" id="vis-z-${i}" style="display:none;"></label></div>`;
+  for(let i=0;i<FERT_COUNT;i++) f+=`<div class="input-group" style="margin-bottom:8px;"><span id="vis-fname-${i}">Compartment ${i+1}</span><label class="sw" id="vis-f-wrap-${i}"><input type="checkbox" id="vis-f-${i}" style="display:none;"></label></div>`;
+  document.getElementById('visibility-zone-container').innerHTML = z;
+  document.getElementById('visibility-fert-container').innerHTML = f;
+  for(let i=0;i<ZONE_COUNT;i++) wireVisualSwitch(`vis-z-wrap-${i}`, `vis-z-${i}`);
+  for(let i=0;i<FERT_COUNT;i++) wireVisualSwitch(`vis-f-wrap-${i}`, `vis-f-${i}`);
+}
+function wireVisualSwitch(wrapId, inputId){
+  const wrap = document.getElementById(wrapId);
+  const input = document.getElementById(inputId);
+  function render(){ wrap.classList.toggle('on', input.checked); }
+  wrap.addEventListener('click', (e)=>{ e.preventDefault(); input.checked = !input.checked; render(); });
+  render();
+}
+rebuildVisibilityUI();
+
+let locSearchTimeout = null;
+let locSearchResults = [];
+function onLocationSearchInput(){
+  clearTimeout(locSearchTimeout);
+  let q = document.getElementById('loc-search-input').value.trim();
+  let sugDiv = document.getElementById('loc-suggestions');
+  if(q.length < 3){ sugDiv.style.display='none'; sugDiv.innerHTML=''; return; }
+  locSearchTimeout = setTimeout(()=>{
+    fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=6&q=${encodeURIComponent(q)}`)
+      .then(r=>r.json())
+      .then(results=>{
+        locSearchResults = results||[];
+        if(locSearchResults.length===0){
+          sugDiv.innerHTML = '<div class="loc-suggestion-item muted">No matches found</div>';
+        } else {
+          sugDiv.innerHTML = locSearchResults.map((r,idx)=>`<div class="loc-suggestion-item" data-idx="${idx}">${r.display_name}</div>`).join('');
+        }
+        sugDiv.style.display='block';
+      })
+      .catch(()=>{
+        sugDiv.innerHTML = '<div class="loc-suggestion-item muted">Search failed</div>';
+        sugDiv.style.display='block';
+      });
+  }, 500);
+}
+function selectLocation(name, lat, lon){
+  document.getElementById('loc-search-input').value = name;
+  document.getElementById('loc-selected-display').innerText = name;
+  document.getElementById('loc-suggestions').style.display='none';
+  farmLocation = name;
+  document.getElementById('weather-location').innerText = name;
+  db.ref('system/labels').update({ location: name, lat: lat, lon: lon });
+  fetchWeather(lat, lon);
+}
+document.getElementById('loc-suggestions').addEventListener('click', (e)=>{
+  let item = e.target.closest('.loc-suggestion-item');
+  if(!item || item.dataset.idx===undefined) return;
+  let picked = locSearchResults[parseInt(item.dataset.idx)];
+  if(picked) selectLocation(picked.display_name, parseFloat(picked.lat), parseFloat(picked.lon));
+});
+document.addEventListener('click', (e)=>{
+  let sugDiv = document.getElementById('loc-suggestions');
+  let searchInput = document.getElementById('loc-search-input');
+  if(sugDiv && !sugDiv.contains(e.target) && e.target!==searchInput) sugDiv.style.display='none';
+});
+
+const WMO_ICON_MAP = { 0:'fa-sun', 1:'fa-sun', 2:'fa-cloud-sun', 3:'fa-cloud', 45:'fa-smog', 48:'fa-smog',
+  51:'fa-cloud-rain', 53:'fa-cloud-rain', 55:'fa-cloud-rain', 61:'fa-cloud-rain', 63:'fa-cloud-rain', 65:'fa-cloud-showers-heavy',
+  71:'fa-snowflake', 73:'fa-snowflake', 75:'fa-snowflake', 80:'fa-cloud-rain', 81:'fa-cloud-rain', 82:'fa-cloud-showers-heavy',
+  95:'fa-cloud-bolt', 96:'fa-cloud-bolt', 99:'fa-cloud-bolt' };
+function fetchWeather(lat, lon){
+  if(lat===undefined || lon===undefined || isNaN(lat) || isNaN(lon)) return;
+  fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,wind_speed_10m`)
+    .then(r=>r.json())
+    .then(data=>{
+      let cur = data && data.current;
+      if(!cur) return;
+      document.getElementById('weather-temp').innerText = `${Math.round(cur.temperature_2m)}\u00b0C`;
+      document.getElementById('weather-icon').className = 'fa-solid ' + (WMO_ICON_MAP[cur.weather_code] || 'fa-sun');
+      if(cur.wind_speed_10m!==undefined){
+        document.getElementById('weather-wind').innerHTML = `<i class="fa-solid fa-wind" style="font-size:8px;"></i> ${Math.round(cur.wind_speed_10m)} km/h`;
+      }
+    }).catch(()=>{});
+}
+let lastWeatherFetch = 0;
+function fetchWeatherIfDue(lat, lon){
+  let now = Date.now();
+  if(now - lastWeatherFetch > 30*60*1000){
+    lastWeatherFetch = now;
+    fetchWeather(lat, lon);
+  }
+}
+setInterval(()=>{
+  if(lastKnownLat!==undefined && lastKnownLon!==undefined) fetchWeatherIfDue(lastKnownLat, lastKnownLon);
+}, 5*60*1000); 
+
+function wireSimpleSwitch(wrapId, inputId, onSetCb){
+  const wrap = document.getElementById(wrapId);
+  const input = document.getElementById(inputId);
+  function render(){ wrap.classList.toggle('on', input.checked); }
+  wrap.addEventListener('click', (e)=>{ e.preventDefault(); input.checked = !input.checked; render(); if(onSetCb) onSetCb(input.checked); });
+  render();
+  return render;
+}
+const renderBwSwitch = wireSimpleSwitch('bw-toggle-wrap','bw-toggle');
+const renderProtSwitch = wireSimpleSwitch('prot-toggle-wrap','prot-toggle');
+const renderResumeSwitch = wireSimpleSwitch('resume-toggle-wrap','resume-toggle', (checked)=>{ db.ref('system/autoResumeEnabled').set(checked); });
+const renderProtResumeSwitch = wireSimpleSwitch('prot-resume-toggle-wrap','prot-resume-toggle', (checked)=>{ db.ref('system/autoResumeEnabled').set(checked); document.getElementById('resume-toggle').checked = checked; renderResumeSwitch(); });
+
+const dayNames = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const dayVals = [1,2,4,8,16,32,64];
+let mDaysHTML='', bwDaysHTML='';
+for(let i=0;i<7;i++){
+  mDaysHTML += `<label><input type="checkbox" class="day-checkbox m-day" value="${dayVals[i]}"><span class="day-pill">${dayNames[i]}</span></label>`;
+  bwDaysHTML += `<label><input type="checkbox" class="day-checkbox bw-cb bw-day" value="${dayVals[i]}"><span class="day-pill">${dayNames[i]}</span></label>`;
+}
+document.getElementById('master-days').innerHTML = mDaysHTML;
+document.getElementById('bw-days').innerHTML = bwDaysHTML;
+
+function rebuildZoneConfigUI(){
+  let html='';
+  for(let z=0; z<ZONE_COUNT; z++){
+    html += `<div class="zone-setup"><div class="zone-header"><span><i class="fa-solid fa-droplet" style="color:var(--accent)"></i> <span id="conf-zname-${z}">${zoneLabels[z]}</span></span></div>
+      <div class="input-group"><span>Water duration</span><div style="display:flex;align-items:center;"><input type="number" id="z-irrDur-${z}" min="0" value="0" style="width:70px;"><span style="font-size:11.5px;font-weight:600;color:var(--faint);margin-left:8px;">mins</span></div></div>
+      <div class="fert-container" id="fert-container-${z}"></div>
+      <button class="btn-add-fert" onclick="addFertRow(${z})"><i class="fa-solid fa-plus"></i> Add fertilizer</button></div>`;
+  }
+  document.getElementById('zone-config-container').innerHTML = html;
+}
+rebuildZoneConfigUI();
+
+let startTimesCount = 0;
+function addStartTime(h="06", m="00"){
+  if(startTimesCount>=5){ alert("Max 5 start times allowed."); return; }
+  let id = startTimesCount++;
+  document.getElementById('start-times-container').insertAdjacentHTML('beforeend',
+    `<div class="input-group" id="st-row-${id}" style="margin-bottom:0;"><input type="time" id="st-time-${id}" value="${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}" style="width:calc(100% - 40px);"><button class="remove-fert" onclick="document.getElementById('st-row-${id}').remove(); startTimesCount--;" style="position:static;margin-left:10px;"><i class="fa-solid fa-xmark"></i></button></div>`);
+}
+
+let fertCounts = Array(ZONE_COUNT).fill(0);
+function addFertRow(zoneIdx){
+  if(fertCounts[zoneIdx]>=FERT_COUNT){ alert("Max "+FERT_COUNT+" fertilizers allowed."); return; }
+  let rowId = fertCounts[zoneIdx];
+  let fDays=''; for(let d=0;d<7;d++){ fDays+=`<label><input type="checkbox" class="day-checkbox fert-cb f-day-${zoneIdx}-${rowId}" value="${dayVals[d]}"><span class="day-pill">${dayNames[d]}</span></label>`; }
+  let compOpts=''; for(let c=0;c<FERT_COUNT;c++) compOpts+=`<option value="${c+1}">${fertLabels[c]}</option>`;
+  document.getElementById(`fert-container-${zoneIdx}`).insertAdjacentHTML('beforeend',
+    `<div class="fert-row" id="frow-${zoneIdx}-${rowId}"><button class="remove-fert" onclick="removeFertRow(${zoneIdx},${rowId})"><i class="fa-solid fa-xmark"></i></button>
+    <select id="sel-comp-${zoneIdx}-${rowId}" style="width:100%;margin-bottom:9px;">${compOpts}</select>
+    <div style="display:flex;gap:8px;margin-bottom:11px;">
+      <div style="flex:1;min-width:0;"><input type="time" id="sel-time-${zoneIdx}-${rowId}" style="width:100%;"></div>
+      <div style="flex:1;min-width:0;display:flex;align-items:center;gap:6px;"><input type="number" id="sel-mins-${zoneIdx}-${rowId}" min="1" value="5" style="width:100%;text-align:center;"><span style="font-size:11.5px;font-weight:600;color:var(--faint);white-space:nowrap;">mins</span></div>
+    </div>
+    <div style="font-size:11.5px;font-weight:700;margin-bottom:7px;color:var(--faint);">Inject on:</div>
+    <div class="day-selector">${fDays}</div></div>`);
+  fertCounts[zoneIdx]++;
+}
+function removeFertRow(zoneIdx, rowId){ let el=document.getElementById(`frow-${zoneIdx}-${rowId}`); if(el) el.remove(); }
+
+function switchHubTab(name){
+  document.querySelectorAll('#hub-tab-bar .tab-btn').forEach(b=>b.classList.remove('on'));
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('on'));
+  document.getElementById('tab-panel-'+name).classList.add('on');
+  let idx = ['schedules','backwash','protection','labels','visibility','history'].indexOf(name);
+  document.querySelectorAll('#hub-tab-bar .tab-btn')[idx].classList.add('on');
+}
+
+function getNextRunTimeForZone(zoneIdx, nowSec){
+  const now = new Date(nowSec*1000);
+  const todayMask = dayVals[now.getDay()];
+  let best = null;
+  for(let s=0;s<3;s++){
+    let sched = localSchedules['slot_'+s];
+    if(!sched || !sched.active || !sched.zones || !sched.zones[zoneIdx]) continue;
+    if(!(sched.zones[zoneIdx].waterMins > 0)) continue;
+    if((sched.days & todayMask) === 0) continue;
+    let starts = sched.starts && sched.starts.length ? sched.starts : (sched.hour!==undefined ? [{hour:sched.hour,minute:sched.minute}] : []);
+    starts.forEach(st=>{
+      if(!st) return;
+      let cand = new Date(now); cand.setHours(st.hour, st.minute, 0, 0);
+      let candSec = Math.floor(cand.getTime()/1000);
+      if(candSec > nowSec && (best===null || candSec < best)) best = candSec;
+    });
+  }
+  return best; 
+}
+function computeUpNext(nowSec){
+  let bestSec=null, bestZone=null;
+  for(let z=0; z<ZONE_COUNT; z++){
+    let t = getNextRunTimeForZone(z, nowSec);
+    if(t!==null && (bestSec===null || t<bestSec)){ bestSec=t; bestZone=z; }
+  }
+  if(bestSec===null) return null;
+  return { timeLabel: new Date(bestSec*1000).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}), zoneName: zoneLabels[bestZone], zoneIdx: bestZone };
+}
+function getNextRunTimeForFert(compIdx1based, nowSec){
+  const now = new Date(nowSec*1000);
+  const todayMask = dayVals[now.getDay()];
+  let best = null;
+  for(let s=0;s<3;s++){
+    let sched = localSchedules['slot_'+s];
+    if(!sched || !sched.active || !sched.zones) continue;
+    if((sched.days & todayMask) === 0) continue;
+    for(let z=0; z<ZONE_COUNT; z++){
+      let zoneObj = sched.zones[z];
+      if(!zoneObj || !zoneObj.ferts || !(zoneObj.waterMins > 0)) continue;
+      zoneObj.ferts.forEach(fert=>{
+        if(!fert || fert.comp !== compIdx1based) return;
+        if(!(fert.mins > 0)) return;
+        if(fert.days!==undefined && (fert.days & todayMask)===0) return;
+        let cand = new Date(now); cand.setHours(fert.startHour||0, fert.startMinute||0, 0, 0);
+        let candSec = Math.floor(cand.getTime()/1000);
+        if(candSec > nowSec && (best===null || candSec < best)) best = candSec;
+      });
+    }
+  }
+  return best;
+}
+function computeUpNextFert(nowSec){
+  let bestSec=null, bestComp=null;
+  for(let c=1; c<=FERT_COUNT; c++){
+    let t = getNextRunTimeForFert(c, nowSec);
+    if(t!==null && (bestSec===null || t<bestSec)){ bestSec=t; bestComp=c; }
+  }
+  if(bestSec===null) return null;
+  return { timeLabel: new Date(bestSec*1000).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}), fertName: fertLabels[bestComp-1], fertIdx: bestComp };
+}
+
+/* ===================== AUTH ===================== */
+auth.onAuthStateChanged((user)=>{
+  if(user){ loginScreen.style.display='none'; mainApp.style.display='block'; initAppListeners(); initEnhance(); }
+  else { loginScreen.style.display='flex'; mainApp.style.display='none'; }
+});
+function loginUser(){
+  const email=document.getElementById('login-email').value.trim();
+  const pass=document.getElementById('login-pass').value.trim();
+  loginError.style.display='none';
+  auth.signInWithEmailAndPassword(email,pass).catch(()=>{ loginError.innerText="Invalid credentials."; loginError.style.display='block'; });
+}
+
+function updateClock(){
+  const now = new Date();
+  document.getElementById('sys-clock').innerText = now.toLocaleDateString('en-US',{weekday:'short'}) + ' · ' + now.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true});
+}
+setInterval(updateClock,1000); updateClock();
+
+/* ===================== FIREBASE LISTENERS ===================== */
+function initAppListeners(){
+
+  db.ref('system/labels').on('value',(snap)=>{
+    let l = snap.val() || {};
+    if(l.zones) zoneLabels = l.zones;
+    if(l.ferts) fertLabels = l.ferts;
+    if(l.zoneEnabled) zoneEnabled = l.zoneEnabled; else zoneEnabled = Array(ZONE_COUNT).fill(false);
+    if(l.fertEnabled) fertEnabled = l.fertEnabled; else fertEnabled = Array(FERT_COUNT).fill(false);
+    farmLocation = l.location || '';
+    if(l.appName) applyAppName(l.appName);
+    let locIpt=document.getElementById('loc-search-input'); if(locIpt && document.activeElement!==locIpt) locIpt.value=farmLocation;
+    document.getElementById('loc-selected-display').innerText = farmLocation || 'Not set';
+    document.getElementById('weather-location').innerText = farmLocation || 'Location not set';
+    if(l.lat!==undefined && l.lon!==undefined){
+      lastKnownLat = l.lat; lastKnownLon = l.lon;
+      fetchWeatherIfDue(l.lat, l.lon);
+    }
+    for(let i=0;i<ZONE_COUNT;i++){
+      let ipt=document.getElementById(`z-rename-${i}`); if(ipt && document.activeElement!==ipt) ipt.value=zoneLabels[i];
+      let visChk=document.getElementById(`vis-z-${i}`); if(visChk && document.activeElement!==visChk){ visChk.checked = zoneEnabled[i]===true; document.getElementById(`vis-z-wrap-${i}`).classList.toggle('on', visChk.checked); }
+      let visName=document.getElementById(`vis-zname-${i}`); if(visName) visName.innerText = zoneLabels[i];
+      let t=document.getElementById(`title-irr-${i+1}`); if(t) t.innerText=zoneLabels[i];
+      let c=document.getElementById(`conf-zname-${i}`); if(c) c.innerText=zoneLabels[i];
+      let card=document.getElementById(`card-irr-${i+1}`); if(card) card.classList.toggle('zone-hidden', zoneEnabled[i]!==true);
+    }
+    for(let i=0;i<FERT_COUNT;i++){
+      let ipt=document.getElementById(`f-rename-${i}`); if(ipt && document.activeElement!==ipt) ipt.value=fertLabels[i];
+      let visChk=document.getElementById(`vis-f-${i}`); if(visChk && document.activeElement!==visChk){ visChk.checked = fertEnabled[i]===true; document.getElementById(`vis-f-wrap-${i}`).classList.toggle('on', visChk.checked); }
+      let visName=document.getElementById(`vis-fname-${i}`); if(visName) visName.innerText = fertLabels[i];
+      let t=document.getElementById(`title-fert-${i+1}`); if(t) t.innerText=fertLabels[i];
+      let card=document.getElementById(`card-fert-${i+1}`); if(card) card.classList.toggle('zone-hidden', fertEnabled[i]!==true);
+    }
+  });
+
+  db.ref('system/emergencyStop').on('value',(snap)=>{
+    if(snap.val()===true){
+      db.ref('system/lastTripReason').once('value').then((res)=>{
+        let code=res.val()||0;
+        let desc="Manual emergency stop activated.";
+        if(code===1) desc="FAULT [VOLTAGE]: Grid power out of safe bounds.";
+        if(code===2) desc="FAULT [DRY RUN]: Current below minimum. Check water source.";
+        if(code===3) desc="FAULT [OVERLOAD]: Current exceeded maximum. Motor may be jammed.";
+        if(code===4) desc="FAULT [SENSOR]: Power monitor disconnected.";
+        document.getElementById('criticalAlertDesc').innerText=desc;
+        document.getElementById('criticalAlertOverlay').style.display='flex';
+        clearTimeout(alertTimeout); alertTimeout=setTimeout(()=>{clearEmergencyStop();},10000);
+      });
+    } else document.getElementById('criticalAlertOverlay').style.display='none';
+  });
+
+  db.ref('system/interlockReason').on('value',(snap)=>{
+    let code=snap.val()||0; currentInterlockReason=code;
+    if(code>0 && !currentSysState.emergencyStop){
+      let desc="Hardware interlock active.";
+      if(code===1) desc="Voltage out of bounds.";
+      if(code===2) desc="Dry run detected.";
+      if(code===3) desc="Overload detected.";
+      if(code===4) desc="Sensor fault.";
+      if(code===5) desc="PZEM meter not responding (power lost?).";
+      if(code===6) desc="No supply voltage detected.";
+      document.getElementById('autoRecoveryDesc').innerText=desc;
+      document.getElementById('autoRecoveryOverlay').style.display='flex';
+      clearTimeout(interlockTimeout); interlockTimeout=setTimeout(()=>{document.getElementById('autoRecoveryOverlay').style.display='none';},10000);
+    } else document.getElementById('autoRecoveryOverlay').style.display='none';
+  });
+
+  db.ref('system/motorConfig').on('value',(snap)=>{
+    let c=snap.val()||{};
+    document.getElementById('prot-toggle').checked = c.enabled||false; renderProtSwitch();
+    if(c.minV) document.getElementById('prot-min-v').value=c.minV;
+    if(c.maxV) document.getElementById('prot-max-v').value=c.maxV;
+    if(c.minA) document.getElementById('prot-min-a').value=c.minA;
+    if(c.maxA) document.getElementById('prot-max-a').value=c.maxA;
+  });
+
+  db.ref('system/autoResumeEnabled').on('value',(snap)=>{
+    let v = snap.val()===true;
+    document.getElementById('prot-resume-toggle').checked = v; renderProtResumeSwitch();
+  });
+
+  db.ref('system/waterBudgetPercent').on('value', snap=>{
+    let v = snap.val();
+    if(v!==null && v!==undefined){
+      let slider = document.getElementById('water-budget-slider');
+      if(slider && document.activeElement!==slider){ slider.value = v; document.getElementById('water-budget-val').innerText = v+'%'; }
+    }
+  });
+
+  db.ref('schedules/backwash').on('value',(snap)=>{
+    let bw=snap.val()||{};
+    document.getElementById('bw-toggle').checked = bw.active||false; renderBwSwitch();
+    document.getElementById('bw-time').value = `${String(bw.hour||0).padStart(2,'0')}:${String(bw.minute||0).padStart(2,'0')}`;
+    document.getElementById('bw-dur').value = bw.durationMins||5;
+    bwDurationMins = bw.durationMins||5;
+    document.querySelectorAll('.bw-day').forEach(cb=>cb.checked=((bw.days & parseInt(cb.value))!==0));
+  });
+
+  db.ref('schedules').on('value',(snap)=>{
+    let data=snap.val()||{}; localSchedules=data;
+    const listDiv=document.getElementById('active-schedules-list'); listDiv.innerHTML="";
+    let has=false;
+    for(let s=0;s<3;s++){
+      let key='slot_'+s; let sched=data[key];
+      if(!sched || (!sched.hour && !sched.starts)) continue;
+      has=true;
+      let stText="";
+      if(sched.starts && sched.starts.length>0){ let a=[]; sched.starts.forEach(st=>{if(st) a.push(`${String(st.hour).padStart(2,'0')}:${String(st.minute).padStart(2,'0')}`);}); stText=a.join(" &bull; "); }
+      else stText=`${String(sched.hour||6).padStart(2,'0')}:${String(sched.minute||0).padStart(2,'0')}`;
+      let days=[]; for(let i=0;i<7;i++){ if((sched.days & dayVals[i])!==0) days.push(dayNames[i]); }
+      listDiv.innerHTML += `<div class="schedule-card"><div class="schedule-header-row"><div class="schedule-info"><h4><i class="fa-regular fa-clock" style="color:var(--faint);font-size:16px;"></i> ${stText}</h4></div><label class="sw" style="cursor:pointer;" id="sched-sw-${key}"></label></div>
+        <div class="schedule-info"><p><strong>Days:</strong> ${days.length===7?"Everyday":days.join(", ")}</p></div>
+        <div class="action-btns"><button class="btn-edit" onclick="openScheduleEditor('${key}')"><i class="fa-solid fa-pen"></i> Edit</button><button class="btn-delete" onclick="deleteSchedule('${key}')"><i class="fa-solid fa-trash"></i> Delete</button></div></div>`;
+      let swEl=document.getElementById(`sched-sw-${key}`);
+      swEl.classList.toggle('on', sched.active);
+      swEl.addEventListener('click', ()=>{ let newVal=!swEl.classList.contains('on'); toggleScheduleActive(key,newVal); });
+    }
+    if(!has) listDiv.innerHTML = `<p style="text-align:center;color:var(--faint);margin-top:20px;font-weight:600;">No schedules configured.</p>`;
+  });
+
+  db.ref('history').limitToLast(200).on('value',(snap)=>{
+    let data = snap.val() || {};
+    let entries = Object.keys(data).map(k=>Object.assign({id:k}, data[k]));
+    entries.sort((a,b)=>(b.startTime||0)-(a.startTime||0));
+
+    renderWeeklySummary(entries);
+    renderHistoryChart(entries);
+
+    const listDiv = document.getElementById('watering-history-list');
+    if(entries.length===0){
+      listDiv.innerHTML = `<p style="text-align:center;color:var(--faint);margin-top:20px;font-weight:600;">No watering history yet. Once the controller logs a run to <span style="font-family:'JetBrains Mono',monospace;">history/</span>, it will show up here.</p>`;
+      return;
+    }
+    listDiv.innerHTML = entries.slice(0,30).map(e=>{
+      let zName = (e.zone>=1 && e.zone<=ZONE_COUNT) ? zoneLabels[e.zone-1] : `Zone ${e.zone||'?'}`;
+      let dt = e.startTime ? new Date(e.startTime*1000) : null;
+      let dateStr = dt ? dt.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : '--';
+      let durStr = (e.durationMins!==undefined && e.durationMins!==null) ? `${e.durationMins} min` : '--';
+      let fertStr = (e.fertUsed && e.fertUsed.length) ? e.fertUsed.map(c=>fertLabels[c-1]||`C${c}`).join(', ') : 'None';
+      let statusHtml = e.completed===false ? `<span style="color:var(--red);font-weight:800;font-size:11px;">INTERRUPTED</span>` : `<span style="color:var(--green);font-weight:800;font-size:11px;">COMPLETED</span>`;
+      return `<div class="schedule-card">
+        <div class="schedule-header-row"><div class="schedule-info"><h4 style="font-size:14px;font-family:'Inter',Arial,sans-serif;">${zName}</h4></div>${statusHtml}</div>
+        <div class="schedule-info"><p><strong>When:</strong> ${dateStr}</p><p><strong>Duration:</strong> ${durStr}</p><p><strong>Fertilizer:</strong> ${fertStr}</p></div>
+      </div>`;
+    }).join('');
+  });
+
+  db.ref('system').on('value',(snap)=>{ currentSysState = snap.val() || {}; });
+
+  /* ============ MASTER CLOCK LOOP ============ */
+  setInterval(()=>{
+    let sys = currentSysState; if(!sys) return;
+    let nowSec = Math.floor(Date.now()/1000);
+    let isOnline = (nowSec - (sys.heartbeat||0)) < 25;
+    if(sys.freeHeap!==undefined){
+      document.getElementById('free-heap-val').innerText = `${Math.round(sys.freeHeap/1024)} KB`;
+    }
+    let activeIrr = sys.activeIrrZone||0, activeFert = sys.activeFertZone||0;
+    let manIrr = sys.manualIrrZone||0, manFert = sys.manualFertZone||0;
+    let p1Active = sys.pump1Active===true, fPumpActive = sys.fertPumpActive===true;
+    let isBwActive = sys.isBackwashActive===true;
+    let irrStop = sys.activeIrrStop||0, fertStop = sys.activeFertStop||0;
+    let displayIrrZone = activeIrr>0?activeIrr:(manIrr>0?manIrr:0);
+    let displayFertZone = activeFert>0?activeFert:(manFert>0?manFert:0);
+    let isPowerFault = (currentInterlockReason>0 || !isOnline);
+
+    let hb=document.getElementById('heartbeat-display');
+    if(isOnline){ hb.className="hchip"; hb.innerHTML=`<div class="dot"></div>ONLINE`; }
+    else { hb.className="hchip off"; hb.innerHTML=`<div class="dot"></div>OFFLINE`; }
+
+    let wifiEl=document.getElementById('wifi-display');
+    if(isOnline && sys.rssi !== undefined && sys.rssi < 0){
+      let rssi = sys.rssi;
+      let cls = "wifi-weak", icon="fa-wifi";
+      if(rssi > -60) cls="wifi-good";
+      else if(rssi > -75) cls="wifi-mid";
+      wifiEl.className = "hchip "+cls;
+      wifiEl.innerHTML = `<i class="fa-solid ${icon}" style="font-size:10px;"></i><span>${rssi} dBm</span>`;
+    } else {
+      wifiEl.className = "hchip off-dim";
+      wifiEl.innerHTML = `<i class="fa-solid fa-wifi" style="font-size:10px;"></i><span>-- dBm</span>`;
+    }
+
+    const volt=(sys.voltage!==undefined ? sys.voltage : sys.voltageRY), curr=sys.current;   // voltageRY: fallback for older firmware
+    function pct(v){ return Math.max(0,Math.min(100,(v/300)*100)); }
+    let badge=document.getElementById('pw-volt-badge');
+    if(isOnline && volt!==undefined && volt>=0){
+      document.getElementById('val-volt').innerHTML = volt.toFixed(1)+' <small>V</small>';
+      document.getElementById('bar-volt').style.width = pct(volt)+'%';
+      let mc=sys.motorConfig||{}; let vLo=mc.minV>0?mc.minV:190, vHi=mc.maxV>0?mc.maxV:250;
+      if(volt<50){ badge.className="pw-ok bad"; badge.innerHTML=`<div class="dot"></div>NO SUPPLY`; }
+      else if(volt>=vLo && volt<=vHi){ badge.className="pw-ok"; badge.innerHTML=`<div class="dot"></div>IN RANGE &middot; ${vLo.toFixed(0)}&ndash;${vHi.toFixed(0)}V`; }
+      else { badge.className="pw-ok bad"; badge.innerHTML=`<div class="dot"></div>OUT OF RANGE &middot; ${vLo.toFixed(0)}&ndash;${vHi.toFixed(0)}V`; }
+    } else {
+      document.getElementById('val-volt').innerHTML='-- <small>V</small>';
+      document.getElementById('bar-volt').style.width='0%';
+      badge.className="pw-ok bad"; badge.innerHTML=`<div class="dot"></div>NO DATA`;
+    }
+    if(isOnline && curr!==undefined && curr>=0){
+      document.getElementById('val-curr').innerHTML = curr.toFixed(2)+' <small>A</small>';
+      let maxA = parseFloat(document.getElementById('prot-max-a').value) || 10;
+      let scaleMax = maxA*1.2;
+      document.getElementById('bar-curr').style.width = Math.min(100,(curr/scaleMax)*100)+'%';
+      document.getElementById('amp-limit-marker').style.left = Math.min(100,(maxA/scaleMax)*100)+'%';
+    } else {
+      document.getElementById('val-curr').innerHTML='-- <small>A</small>';
+      document.getElementById('bar-curr').style.width='0%';
+    }
+
+    let protOn = !!(sys.motorConfig && sys.motorConfig.enabled);
+    let resumeEnabled = sys.autoResumeEnabled===true;
+    document.getElementById('pw-status-line').innerHTML = `PROT ${protOn?'ENABLED':'DISABLED'} \u00b7 RESUME ${resumeEnabled?'ON':'OFF'} <i class="fa-solid ${powerDetailOpen?'fa-chevron-up':'fa-chevron-down'}" id="power-chevron" style="margin-left:3px;"></i>`;
+
+    document.getElementById('resume-toggle').checked = resumeEnabled; renderResumeSwitch();
+    let pZone=sys.pendingZone||0, pRemain=sys.pendingRemain||0;
+    let recoveryEl = document.getElementById('recovery-ui');
+    if(pZone>0 && pZone<=ZONE_COUNT){
+      recoveryEl.style.display='flex';
+      document.getElementById('pending-zone-name').innerText = zoneLabels[pZone-1];
+      let m=Math.floor(pRemain/60), s=pRemain%60;
+      document.getElementById('pending-time-left').innerText = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')} left`;
+    } else { recoveryEl.style.display='none'; }
+
+    // HERO
+    const hero=document.getElementById('hero-card');
+    const upNext = computeUpNext(nowSec);
+    const upNextFert = computeUpNextFert(nowSec);
+
+    if(isPowerFault){
+      hero.className="hero standby";
+      hero.innerHTML = `<div class="sb-title"><span>&#9888;&#65039;</span>POWER FAULT</div><div class="sb-sub">System halted</div><div class="sb-desc">Awaiting grid stabilization or manual reset.</div>`;
+    } else if(isBwActive){
+      if(!document.getElementById('hero-name')){
+        hero.innerHTML = document.getElementById('hero-template').innerHTML;
+      }
+      hero.className="hero";
+      document.getElementById('hero-eyebrow').innerText = "Backwash flushing";
+      document.getElementById('hero-zone-tag').innerText = `FILTER FLUSH`;
+      document.getElementById('hero-name').innerText = "Backwash in progress";
+
+      const ringCircBw = 169.6; 
+      let bwStopVal = sys.bwStop||0;
+      let totalBwSecs = bwDurationMins*60;
+      if(bwStopVal>0 && totalBwSecs>0){
+        let remain = Math.max(bwStopVal-nowSec,0);
+        let elapsed = Math.max(totalBwSecs-remain,0);
+        let pctDone = Math.min(100,Math.max(0,(elapsed/totalBwSecs)*100));
+        document.getElementById('hero-time').innerHTML = `${Math.floor(remain/60).toString().padStart(2,'0')}:${(remain%60).toString().padStart(2,'0')}<span>left</span>`;
+        document.getElementById('hero-pct').innerText = Math.round(pctDone)+'%';
+        let ringFill=document.getElementById('hero-ring-fill');
+        if(ringFill) ringFill.style.strokeDashoffset = (ringCircBw - (pctDone/100)*ringCircBw);
+      } else {
+        document.getElementById('hero-time').innerHTML = `--:--<span>left</span>`;
+        document.getElementById('hero-pct').innerText = '--';
+        let ringFill=document.getElementById('hero-ring-fill');
+        if(ringFill) ringFill.style.strokeDashoffset = ringCircBw;
+      }
+
+      let pumpTagBw=document.getElementById('hero-pump-tag');
+      pumpTagBw.className = 'h-tag live';
+      pumpTagBw.innerHTML = '<span class="mini-dot"></span>Pump running';
+      let fertTagBw=document.getElementById('hero-fert-tag');
+      fertTagBw.className = 'h-tag';
+      fertTagBw.innerText = 'Zones paused';
+
+      let nextLblBw=document.getElementById('hero-next-lbl'), nextNameBw=document.getElementById('hero-next-name');
+      if(upNext){ nextLblBw.innerText = `Up next \u00b7 ${upNext.timeLabel}`; nextNameBw.innerText = upNext.zoneName; }
+      else { nextLblBw.innerText = 'Up next'; nextNameBw.innerText = 'No more runs today'; }
+    } else if(displayIrrZone>0){
+      if(!document.getElementById('hero-name')){
+        hero.innerHTML = document.getElementById('hero-template').innerHTML;
+      }
+      hero.className="hero";
+      document.getElementById('hero-eyebrow').innerText = "Now irrigating";
+      document.getElementById('hero-zone-tag').innerText = `ZONE ${String(displayIrrZone).padStart(2,'0')}`;
+      document.getElementById('hero-name').innerText = zoneLabels[displayIrrZone-1];
+
+      const ringCirc = 169.6; 
+      if(irrStop>0){
+        let pr = calcProgress(irrProgressState, displayIrrZone, irrStop, sys.activeIrrTotal||0, nowSec);
+        let remain = pr.remain;
+        let pctDone = pr.pct;
+        document.getElementById('hero-time').innerHTML = `${Math.floor(remain/60).toString().padStart(2,'0')}:${(remain%60).toString().padStart(2,'0')}<span>left</span>`;
+        document.getElementById('hero-pct').innerText = Math.round(pctDone)+'%';
+        let ringFill=document.getElementById('hero-ring-fill');
+        if(ringFill) ringFill.style.strokeDashoffset = (ringCirc - (pctDone/100)*ringCirc);
+      } else {
+        document.getElementById('hero-time').innerHTML = `CONT.<span>no timer</span>`;
+        document.getElementById('hero-pct').innerText = '--';
+        let ringFill=document.getElementById('hero-ring-fill');
+        if(ringFill) ringFill.style.strokeDashoffset = ringCirc;
+        delete irrProgressState[displayIrrZone];
+      }
+
+      let pumpTag=document.getElementById('hero-pump-tag');
+      pumpTag.className = p1Active?'h-tag live':'h-tag';
+      pumpTag.innerHTML = p1Active?'<span class="mini-dot"></span>Pump running':'Pump idle';
+      let fertTag=document.getElementById('hero-fert-tag');
+      fertTag.className = displayFertZone>0?'h-tag live':'h-tag';
+      fertTag.innerText = displayFertZone>0?'Fertigation active':'Fertigation idle';
+
+      let nextLbl=document.getElementById('hero-next-lbl'), nextName=document.getElementById('hero-next-name');
+      if(upNext){ nextLbl.innerText = `Up next \u00b7 ${upNext.timeLabel}`; nextName.innerText = upNext.zoneName; }
+      else { nextLbl.innerText = 'Up next'; nextName.innerText = 'No more runs today'; }
+    } else {
+      hero.className="hero standby";
+      let nextInfo = upNext ? `<div class="sb-desc">Up next: <strong style="color:var(--hero-text)">${upNext.zoneName}</strong> at ${upNext.timeLabel}</div>` : `<div class="sb-desc">No further runs scheduled today.</div>`;
+      hero.innerHTML = `<div class="sb-title"><div class="dot"></div>STANDBY</div><div class="sb-sub">All zones idle</div>${nextInfo}`;
+    }
+
+    // ZONES
+    for(let i=1;i<=ZONE_COUNT;i++){
+      let isActive = (displayIrrZone===i);
+      let isNext = (!isActive && upNext && upNext.zoneIdx===(i-1));
+      let toggle=document.getElementById(`toggle-irr-${i}`);
+      toggle.classList.toggle('on', isActive);
+      toggle.classList.toggle('disabled', isPowerFault||isBwActive);
+      let card=document.getElementById(`card-irr-${i}`);
+      let wasHidden=card.classList.contains('zone-hidden');
+      card.className = "row" + (isActive?" on zone-active":isNext?" zone-next":"");
+      if(wasHidden) card.classList.add('zone-hidden');
+      let statusEl=document.getElementById(`status-irr-${i}`);
+      let timeEl=document.getElementById(`time-irr-${i}`);
+      if(isPowerFault){ statusEl.innerText="Power fault"; statusEl.style.color="var(--red)"; }
+      else if(isActive){ statusEl.innerText = "Irrigating now"; statusEl.style.color=""; }
+      else if(isNext){ statusEl.innerText = `Up next \u00b7 ${upNext.timeLabel}`; statusEl.style.color=""; }
+      else {
+        let nt = getNextRunTimeForZone(i-1, nowSec);
+        statusEl.innerText = nt ? `Standby \u00b7 next ${new Date(nt*1000).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}` : "Standby";
+        statusEl.style.color="";
+      }
+      let fillEl=document.getElementById(`progress-irr-${i}`);
+      if(isActive && irrStop>0){
+        {
+          let pr = calcProgress(irrProgressState, displayIrrZone, irrStop, sys.activeIrrTotal||0, nowSec);
+          fillEl.style.width=pr.pct+'%';
+          let remain = pr.remain;
+          timeEl.style.display='block';
+          timeEl.innerText = `${Math.floor(remain/60).toString().padStart(2,'0')}:${(remain%60).toString().padStart(2,'0')}`;
+        }
+      } else { fillEl.style.width='0%'; timeEl.style.display='none'; }
+    }
+    // FERTS
+    let disableFerts = (displayIrrZone===0 || isBwActive || isPowerFault);
+    for(let i=1;i<=FERT_COUNT;i++){
+      let isActive=(displayFertZone===i);
+      let isNext = (!isActive && upNextFert && upNextFert.fertIdx===i);
+      let toggle=document.getElementById(`toggle-fert-${i}`);
+      toggle.classList.toggle('on', isActive);
+      toggle.classList.toggle('disabled', disableFerts);
+      let card=document.getElementById(`card-fert-${i}`);
+      let wasHidden=card.classList.contains('zone-hidden');
+      card.className = "row fert" + (isActive?" on zone-active":isNext?" zone-next":"");
+      if(wasHidden) card.classList.add('zone-hidden');
+      let statusEl=document.getElementById(`status-fert-${i}`);
+      let timeEl=document.getElementById(`time-fert-${i}`);
+      if(disableFerts && !isNext) statusEl.innerText = isPowerFault?"Power fault":"Disabled";
+      else if(isActive) statusEl.innerText = `Injecting into ${zoneLabels[displayIrrZone-1]||('Zone '+displayIrrZone)}`;
+      else if(isNext) statusEl.innerText = `Up next \u00b7 ${upNextFert.timeLabel}`;
+      else statusEl.innerText = "Standby";
+      let fillEl=document.getElementById(`progress-fert-${i}`);
+      if(isActive && fertStop>0){
+        let pr = calcProgress(fertProgressState, i, fertStop, sys.activeFertTotal||0, nowSec);
+        fillEl.style.width=pr.pct+'%';
+        let remain = pr.remain;
+        timeEl.style.display='block';
+        timeEl.innerText = `${Math.floor(remain/60).toString().padStart(2,'0')}:${(remain%60).toString().padStart(2,'0')}`;
+      } else { fillEl.style.width='0%'; timeEl.style.display='none'; delete fertProgressState[i]; }
+    }
+    let activeCount = (displayIrrZone>0?1:0) + (displayFertZone>0?1:0);
+    document.getElementById('live-count').innerText = `${activeCount} ACTIVE`;
+
+  },1000);
+}
+
+/* ===================== INTERACTION HANDLERS ===================== */
+function handleManualIrrClick(zoneNum){
+  let toggle=document.getElementById(`toggle-irr-${zoneNum}`);
+  if(toggle.classList.contains('disabled')) return;
+  if(!toggle.classList.contains('on')){
+    pendingManualType="irr"; pendingManualId=zoneNum;
+    document.getElementById('manualTimerTitle').innerText=`Engage ${zoneLabels[zoneNum-1]}`;
+    document.getElementById('manualTimerDesc').innerText=`Enter override duration in minutes. (0 = continuous)`;
+    document.getElementById('manualTimerMins').value="10";
+    document.getElementById('manualTimerOverlay').style.display="flex";
+    document.querySelector('.bar-btm').style.display='none';
+  } else db.ref('system').update({ manualIrrZone:0, manualIrrMins:0, activeIrrStop:0 });
+}
+function handleManualFertClick(compNum){
+  let toggle=document.getElementById(`toggle-fert-${compNum}`);
+  if(toggle.classList.contains('disabled')) return;
+  if(!currentSysState.activeIrrZone && !currentSysState.manualIrrZone) return;
+  if(!toggle.classList.contains('on')){
+    pendingManualType="fert"; pendingManualId=compNum;
+    document.getElementById('manualTimerTitle').innerText=`Engage ${fertLabels[compNum-1]}`;
+    document.getElementById('manualTimerDesc').innerText=`Timer will synchronize with active water limits.`;
+    document.getElementById('manualTimerMins').value="5";
+    document.getElementById('manualTimerOverlay').style.display="flex";
+    document.querySelector('.bar-btm').style.display='none';
+  } else db.ref('system').update({ manualFertZone:0, manualFertMins:0, activeFertStop:0 });
+}
+
+function cancelManualTimer(){
+  document.getElementById('manualTimerOverlay').style.display="none";
+  let hubOpen = document.getElementById('scheduleHubModal').style.display==='block';
+  if(!hubOpen) document.querySelector('.bar-btm').style.display='flex';
+}
+function confirmManualTimer(){
+  let mins=parseInt(document.getElementById('manualTimerMins').value)||0;
+  if(pendingManualType==="irr") db.ref('system').update({ manualIrrZone:pendingManualId, manualIrrMins:mins, activeIrrStop:0 });
+  else if(pendingManualType==="fert") db.ref('system').update({ manualFertZone:pendingManualId, manualFertMins:mins, activeFertStop:0 });
+  else if(pendingManualType==="backwash"){
+    if(mins<1) mins=1;
+    db.ref('system').update({ manualBackwashDurationMins: mins, manualBackwashTrigger: true });
+  }
+  cancelManualTimer();
+}
+function triggerManualEmergencyStop(){
+  document.getElementById('confirmEStopOverlay').style.display='flex';
+}
+function confirmEmergencyStop(){
+  document.getElementById('confirmEStopOverlay').style.display='none';
+  db.ref('system').update({ emergencyStop:true });
+}
+function clearEmergencyStop(){
+  db.ref('system').update({ emergencyStop:false, lastTripReason:0 }).then(()=>{ document.getElementById('criticalAlertOverlay').style.display='none'; });
+}
+function showRestartConfirm(){
+  document.getElementById('confirmRestartOverlay').style.display='flex';
+}
+function confirmRestartDevice(){
+  document.getElementById('confirmRestartOverlay').style.display='none';
+  db.ref('system/restartDevice').set(true).then(()=>alert("Restart requested \u2014 the controller should reboot within a few seconds."));
+}
+
+function openScheduleHub(){ document.getElementById('scheduleHubModal').style.display='block'; document.querySelector('.bar-btm').style.display='none'; }
+function closeScheduleHub(){ document.getElementById('scheduleHubModal').style.display='none'; document.querySelector('.bar-btm').style.display='flex'; }
+function toggleScheduleActive(key,isActive){ db.ref(`schedules/${key}/active`).set(isActive); }
+function deleteSchedule(key){ if(confirm("Permanently delete this automation?")) db.ref(`schedules/${key}`).remove(); }
+function clearWateringHistory(){ if(confirm("Permanently delete all watering history? This cannot be undone.")) db.ref('history').remove(); }
+
+function renderWeeklySummary(entries){
+  let weekAgo = Math.floor(Date.now()/1000) - 7*86400;
+  let recent = entries.filter(e=>(e.startTime||0) >= weekAgo);
+  let totalMins = recent.reduce((sum,e)=>sum+(e.durationMins||0),0);
+  let zonesUsed = new Set(recent.map(e=>e.zone).filter(z=>z)).size;
+  let interrupted = recent.filter(e=>e.completed===false).length;
+  document.getElementById('wk-total-mins').innerText = totalMins;
+  document.getElementById('wk-zones-used').innerText = zonesUsed;
+  document.getElementById('wk-interrupted').innerText = interrupted;
+}
+
+function renderHistoryChart(entries){
+  const zoneColors = ['#3b82f6','#f59e0b','#10b981','#ef4444','#8b5cf6','#ec4899'];
+  const days = [];
+  const today = new Date();
+  for(let i=6;i>=0;i--){
+    let d = new Date(today); d.setDate(d.getDate()-i); d.setHours(0,0,0,0);
+    days.push({ dateKey: d.toDateString(), label: d.toLocaleDateString('en-US',{weekday:'short'}), zoneMinutes:{}, total:0 });
+  }
+  entries.forEach(e=>{
+    if(!e.startTime || !e.zone) return;
+    let d = new Date(e.startTime*1000); d.setHours(0,0,0,0);
+    let key = d.toDateString();
+    let bucket = days.find(b=>b.dateKey===key);
+    if(!bucket) return;
+    bucket.zoneMinutes[e.zone] = (bucket.zoneMinutes[e.zone]||0) + (e.durationMins||0);
+    bucket.total += (e.durationMins||0);
+  });
+  const maxTotal = Math.max(1, ...days.map(d=>d.total));
+  const chartH = 120, barW = 26, gap = 14, leftPad = 8;
+  let svg = `<svg viewBox="0 0 ${leftPad*2 + 7*(barW+gap) - gap} ${chartH+22}" width="100%" preserveAspectRatio="xMidYMid meet">`;
+  days.forEach((d,idx)=>{
+    let x = leftPad + idx*(barW+gap);
+    let yCursor = chartH;
+    let comps = Object.keys(d.zoneMinutes);
+    if(comps.length===0){
+      svg += `<rect x="${x}" y="${chartH-2}" width="${barW}" height="2" rx="1" fill="var(--border)"/>`;
+    } else {
+      comps.forEach(zKey=>{
+        let mins = d.zoneMinutes[zKey];
+        let segH = Math.max(2,(mins/maxTotal)*chartH);
+        let color = zoneColors[(zKey-1)%zoneColors.length];
+        svg += `<rect x="${x}" y="${yCursor-segH}" width="${barW}" height="${segH}" rx="3" fill="${color}"/>`;
+        yCursor -= segH;
+      });
+    }
+    svg += `<text x="${x+barW/2}" y="${chartH+16}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--faint)">${d.label}</text>`;
+  });
+  svg += `</svg>`;
+  document.getElementById('history-chart').innerHTML = svg;
+
+  let usedZones = new Set();
+  days.forEach(d=>Object.keys(d.zoneMinutes).forEach(z=>usedZones.add(z)));
+  let legendHtml = Array.from(usedZones).sort((a,b)=>a-b).map(z=>{
+    let zName = zoneLabels[z-1]||`Zone ${z}`;
+    let color = zoneColors[(z-1)%zoneColors.length];
+    return `<span style="display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:600;color:var(--muted);margin-right:12px;margin-bottom:4px;"><span style="width:8px;height:8px;border-radius:2px;background:${color};display:inline-block;flex-shrink:0;"></span>${zName}</span>`;
+  }).join('');
+  document.getElementById('history-chart-legend').innerHTML = legendHtml || '<span style="font-size:10px;color:var(--faint);">No watering logged yet</span>';
+}
+
+function exportHistoryCSV(){
+  db.ref('history').once('value').then(snap=>{
+    let data = snap.val()||{};
+    let entries = Object.keys(data).map(k=>data[k]);
+    if(entries.length===0){ alert('No history to export yet.'); return; }
+    entries.sort((a,b)=>(a.startTime||0)-(b.startTime||0));
+    let rows = [['Zone','Start Time','Duration (min)','Completed','Fertilizer Used']];
+    entries.forEach(e=>{
+      let zName = (e.zone>=1 && e.zone<=ZONE_COUNT) ? zoneLabels[e.zone-1] : `Zone ${e.zone||'?'}`;
+      let dt = e.startTime ? new Date(e.startTime*1000).toLocaleString() : '';
+      let fertStr = (e.fertUsed||[]).map(c=>fertLabels[c-1]||`C${c}`).join('; ');
+      rows.push([zName, dt, e.durationMins||0, e.completed===false?'No':'Yes', fertStr]);
+    });
+    let csv = rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+    let blob = new Blob([csv], {type:'text/csv'});
+    let url = URL.createObjectURL(blob);
+    let a = document.createElement('a');
+    a.href = url; a.download = `watering-history-${new Date().toISOString().slice(0,10)}.csv`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  });
+}
+function togglePowerTelemetry(){
+  powerDetailOpen = !powerDetailOpen;
+  document.getElementById('power-body').style.display = powerDetailOpen ? 'block' : 'none';
+  document.getElementById('power-chevron').className = powerDetailOpen ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+}
+
+function saveProtectionLimits(){
+  let c={ enabled: document.getElementById('prot-toggle').checked, minV: parseFloat(document.getElementById('prot-min-v').value)||190, maxV: parseFloat(document.getElementById('prot-max-v').value)||250, minA: parseFloat(document.getElementById('prot-min-a').value)||1.0, maxA: parseFloat(document.getElementById('prot-max-a').value)||10.0 };
+  db.ref('system/motorConfig').set(c).then(()=>alert("Protection limits saved."));
+}
+
+function saveBackwashConfig(){
+  let tv=document.getElementById('bw-time').value;
+  let h=parseInt(tv.split(':')[0]), m=parseInt(tv.split(':')[1]), mask=0;
+  document.querySelectorAll('.bw-day:checked').forEach(cb=>mask+=parseInt(cb.value));
+  db.ref('schedules/backwash').set({ active: document.getElementById('bw-toggle').checked, hour:h, minute:m, durationMins: parseInt(document.getElementById('bw-dur').value), days: mask }).then(()=>alert("Backwash schedule saved."));
+}
+function runBackwashNow(){
+  pendingManualType="backwash"; pendingManualId=0;
+  document.getElementById('manualTimerTitle').innerText="Run backwash now";
+  document.getElementById('manualTimerDesc').innerText="Zones and fertilizer will stay paused until this finishes. Enter how many minutes to flush for.";
+  document.getElementById('manualTimerMins').value=String(bwDurationMins||5);
+  document.getElementById('manualTimerOverlay').style.display="flex";
+}
+function applyWaterBudget(){
+  let pct = parseInt(document.getElementById('water-budget-slider').value);
+  db.ref('system/waterBudgetPercent').set(pct).then(()=>alert(`Water budget set to ${pct}%. New runs will use this scaling.`));
+}
+const DEFAULT_APP_NAME = window.SIP_DEFAULT_NAME || 'SIP Console';
+function applyAppName(raw){
+  var name=(raw==null?'':String(raw)).trim(); if(!name) name=DEFAULT_APP_NAME; if(name.length>24) name=name.slice(0,24);
+  document.title=name;
+  var a=document.getElementById('app-title'); if(a) a.textContent=name;
+  var b=document.getElementById('login-title'); if(b) b.textContent=name;
+  var m=document.getElementById('app-apple-title'); if(m) m.setAttribute('content',name);
+  try{ localStorage.setItem('sipAppName',name); }catch(e){}
+  if(window.sipSetManifest) window.sipSetManifest(name);
+  var ipt=document.getElementById('app-name-input'); if(ipt && document.activeElement!==ipt) ipt.value=name;
+}
+function saveAppName(){
+  var v=(document.getElementById('app-name-input').value||'').trim();
+  if(!v) v=DEFAULT_APP_NAME; if(v.length>24) v=v.slice(0,24);
+  applyAppName(v);
+  db.ref('system/labels/appName').set(v).then(()=>alert('App name saved: "'+v+'".\n\nTo change the name on your phone home screen, remove the installed app and add it again.'));
+}
+function refreshInstallUI(){
+  var btn=document.getElementById('install-app-btn'), hint=document.getElementById('install-app-hint');
+  if(!btn||!hint) return;
+  var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone===true;
+  var ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+  btn.style.display='none';
+  if(standalone){ hint.textContent='This app is installed on this device.'; }
+  else if(window.__sipInstallEvt){ btn.style.display='block'; hint.textContent='Adds the app to your home screen; it opens full screen like a normal app.'; }
+  else if(ios){ hint.textContent='iPhone / iPad: tap the Share button in Safari, then "Add to Home Screen".'; }
+  else { hint.textContent='Android: open the browser menu and choose "Install app" or "Add to Home screen".'; }
+}
+function installApp(){
+  var e=window.__sipInstallEvt; if(!e) return;
+  e.prompt(); e.userChoice.then(function(){ window.__sipInstallEvt=null; refreshInstallUI(); });
+}
+window.addEventListener('sip-install-ready',refreshInstallUI);
+window.addEventListener('sip-installed',refreshInstallUI);
+try{ applyAppName(localStorage.getItem('sipAppName')); }catch(e){ applyAppName(null); }
+refreshInstallUI();
+function saveSystemLabels(){
+  let z=[],f=[];
+  for(let i=0;i<ZONE_COUNT;i++) z.push(document.getElementById(`z-rename-${i}`).value || `Zone ${i+1}`);
+  for(let i=0;i<FERT_COUNT;i++) f.push(document.getElementById(`f-rename-${i}`).value || `Compartment ${i+1}`);
+  let loc = document.getElementById('loc-search-input').value || '';
+  db.ref('system/labels').update({ zones:z, ferts:f, location:loc }).then(()=>alert("Location & labels saved."));
+}
+function saveVisibility(){
+  let ze=[], fe=[];
+  for(let i=0;i<ZONE_COUNT;i++) ze.push(document.getElementById(`vis-z-${i}`).checked);
+  for(let i=0;i<FERT_COUNT;i++) fe.push(document.getElementById(`vis-f-${i}`).checked);
+  db.ref('system/labels').update({ zoneEnabled: ze, fertEnabled: fe }).then(()=>alert("Pins saved."));
+}
+
+function resetScheduleForm(){
+  document.getElementById('start-times-container').innerHTML=""; startTimesCount=0; addStartTime();
+  document.querySelectorAll('.m-day').forEach(cb=>cb.checked=false);
+  for(let z=0;z<ZONE_COUNT;z++){ document.getElementById(`z-irrDur-${z}`).value=0; document.getElementById(`fert-container-${z}`).innerHTML=""; fertCounts[z]=0; }
+}
+function openScheduleCreator(){ editingSlotKey=null; document.getElementById('scheduleModalTitle').innerText="New automation"; resetScheduleForm(); document.getElementById('scheduleCreatorModal').style.display='block'; }
+function closeScheduleCreator(){ document.getElementById('scheduleCreatorModal').style.display='none'; }
+function openScheduleEditor(key){
+  let sched=localSchedules[key]; if(!sched) return;
+  editingSlotKey=key; document.getElementById('scheduleModalTitle').innerText="Modify automation"; resetScheduleForm();
+  document.getElementById('start-times-container').innerHTML=""; startTimesCount=0;
+  if(sched.starts && sched.starts.length>0){ sched.starts.forEach(st=>{ if(st) addStartTime(st.hour, st.minute); }); } else { addStartTime(sched.hour||6, sched.minute||0); }
+  document.querySelectorAll('.m-day').forEach(cb=>cb.checked=((sched.days & parseInt(cb.value))!==0));
+  for(let z=0;z<ZONE_COUNT;z++){
+    if(sched.zones && sched.zones[z]){
+      document.getElementById(`z-irrDur-${z}`).value = sched.zones[z].waterMins||0;
+      if(sched.zones[z].ferts){
+        sched.zones[z].ferts.forEach((fert)=>{
+          addFertRow(z); let rowId=fertCounts[z]-1;
+          document.getElementById(`sel-comp-${z}-${rowId}`).value=fert.comp;
+          document.getElementById(`sel-mins-${z}-${rowId}`).value=fert.mins;
+          document.getElementById(`sel-time-${z}-${rowId}`).value=`${String(fert.startHour||0).padStart(2,'0')}:${String(fert.startMinute||0).padStart(2,'0')}`;
+          document.querySelectorAll(`.f-day-${z}-${rowId}`).forEach(cb=>cb.checked=((fert.days & parseInt(cb.value))!==0));
+        });
+      }
+    }
+  }
+  document.getElementById('scheduleCreatorModal').style.display='block';
+}
+function saveSchedule(){
+  let starts=[];
+  for(let i=0;i<5;i++){ let el=document.getElementById(`st-time-${i}`); if(el && el.value){ let p=el.value.split(':'); starts.push({hour:parseInt(p[0]),minute:parseInt(p[1])}); } }
+  if(starts.length===0){ alert("At least one execution time required."); return; }
+  let mMask=0; document.querySelectorAll('.m-day:checked').forEach(cb=>mMask+=parseInt(cb.value));
+  if(mMask===0){ alert("Select at least 1 execution day."); return; }
+  let sData={ active:true, starts:starts, days:mMask, zones:[] };
+  for(let z=0;z<ZONE_COUNT;z++){
+    let zoneObj={ waterMins: parseInt(document.getElementById(`z-irrDur-${z}`).value)||0 };
+    let validFerts=[];
+    for(let f=0;f<fertCounts[z];f++){
+      let compEl=document.getElementById(`sel-comp-${z}-${f}`); if(!compEl) continue;
+      let tv=document.getElementById(`sel-time-${z}-${f}`).value; let sh=0, sm=0;
+      if(tv){ sh=parseInt(tv.split(':')[0]); sm=parseInt(tv.split(':')[1]); } else continue;
+      let fMask=0; document.querySelectorAll(`.f-day-${z}-${f}:checked`).forEach(cb=>fMask+=parseInt(cb.value));
+      validFerts.push({ comp:parseInt(compEl.value), startHour:sh, startMinute:sm, mins:parseInt(document.getElementById(`sel-mins-${z}-${f}`).value)||0, days:fMask });
+    }
+    if(validFerts.length>0) zoneObj.ferts=validFerts;
+    sData.zones.push(zoneObj);
+  }
+  let targetKey=editingSlotKey;
+  if(!targetKey){
+    let obj=localSchedules||{};
+    for(let i=0;i<3;i++){ if(!obj['slot_'+i]){ targetKey='slot_'+i; break; } }
+    if(!targetKey){ alert("Max slots reached."); return; }
+  }
+  db.ref(`schedules/${targetKey}`).set(sData).then(()=>{ closeScheduleCreator(); });
+}
+</script>
+
+<template id="hero-template">
+  <div class="h-row">
+    <div>
+      <div class="h-eyebrow"><div class="dot"></div><span id="hero-eyebrow">Now irrigating</span></div>
+      <div class="h-zone" id="hero-zone-tag">ZONE 03</div>
+      <div class="h-name" id="hero-name">Coconut block 1</div>
+      <div class="h-tags">
+        <div class="h-tag live" id="hero-pump-tag"><span class="mini-dot"></span>Pump running</div>
+        <div class="h-tag" id="hero-fert-tag">Fertigation idle</div>
+      </div>
+    </div>
+    <div class="ring-w" id="hero-ring-wrap">
+      <svg width="64" height="64"><circle cx="32" cy="32" r="27" stroke="rgba(255,255,255,0.14)" stroke-width="5.5" fill="none"/><circle id="hero-ring-fill" cx="32" cy="32" r="27" stroke="var(--hero-accent)" stroke-width="5.5" fill="none" stroke-dasharray="169.6" stroke-dashoffset="169.6" stroke-linecap="round"/></svg>
+      <div class="ring-t"><div class="p" id="hero-pct">0%</div><div class="q">done</div></div>
+    </div>
+  </div>
+  <div class="h-foot" id="hero-foot">
+    <div class="h-time" id="hero-time">00:00<span>left</span></div>
+    <div class="h-next"><div class="l" id="hero-next-lbl">Up next</div><div class="v" id="hero-next-name">--</div></div>
+  </div>
+</template>
+<script>
+/* ===================== NEW DASHBOARD WIDGETS (timeline, gauge, faults, field banner) ===================== */
+var deferredInstall=null;
+window.addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); deferredInstall=e; var b=document.getElementById('install-btn'); if(b) b.style.display='flex'; });
+window.addEventListener('appinstalled',function(){ deferredInstall=null; var b=document.getElementById('install-btn'); if(b) b.style.display='none'; });
+function installApp(){
+  if(!deferredInstall) return;
+  deferredInstall.prompt();
+  deferredInstall.userChoice.then(function(){ deferredInstall=null; var b=document.getElementById('install-btn'); if(b) b.style.display='none'; });
+}
+
+var enhanceStarted=false, lastRunByZone={}, fieldKey='', gaugeKey='', tlKey='', faultKey='';
+function p2(n){ return String(n).padStart(2,'0'); }
+function fmt12(d){ return d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}); }
+function fmtSecOfDay(s){ s=((s%86400)+86400)%86400; var h=Math.floor(s/3600),m=Math.floor((s%3600)/60); var ap=h>=12?'PM':'AM'; var h12=h%12||12; return h12+':'+p2(m)+' '+ap; }
+
+function initEnhance(){
+  if(enhanceStarted) return; enhanceStarted=true;
+  db.ref('history').limitToLast(200).on('value',function(snap){
+    var d=snap.val()||{}, m={};
+    Object.keys(d).forEach(function(k){
+      var e=d[k]; if(!e||!(e.zone>=1)) return;
+      var t=e.startTime||0;
+      if(!m[e.zone]||t>m[e.zone].startTime) m[e.zone]={startTime:t,durationMins:e.durationMins,completed:e.completed};
+    });
+    lastRunByZone=m; renderLastRuns();
+  });
+  setInterval(function(){ try{ enhanceTick(); }catch(err){ console.warn('enhance',err); } },1000);
+  try{ enhanceTick(); }catch(err){}
+}
+
+function renderLastRuns(){
+  var now=new Date(), todayStr=now.toDateString(), y=new Date(now.getTime()-86400000).toDateString();
+  for(var i=1;i<=ZONE_COUNT;i++){
+    var el=document.getElementById('last-irr-'+i); if(!el) continue;
+    var e=lastRunByZone[i];
+    if(!e||!e.startTime){ el.innerText=''; continue; }
+    var d=new Date(e.startTime*1000), ds=d.toDateString();
+    var day=ds===todayStr?'Today':(ds===y?'Yesterday':d.toLocaleDateString('en-US',{weekday:'short'}));
+    var dur=(e.durationMins!==undefined&&e.durationMins!==null)?(' · '+e.durationMins+' min'):'';
+    el.innerText='Last: '+day+' '+fmt12(d)+dur+(e.completed===false?' · interrupted':'');
+  }
+}
+
+function mapSVG(zone,running,bw,online){
+  var W=396,H=318, cols=[69,197,326], pos=[[14,60,110,62],[142,60,110,62],[270,60,112,62],[14,150,110,62],[142,150,110,62],[270,150,112,62],[14,240,368,56]];
+  var o='<defs><pattern id="mgrid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0V22" fill="none" stroke="#12295a" stroke-width=".7"/></pattern></defs><rect width="'+W+'" height="'+H+'" rx="16" fill="#061330"/><rect width="'+W+'" height="'+H+'" rx="16" fill="url(#mgrid)"/>';
+  o+='<g stroke="#2d63d6" stroke-width="5" fill="none" stroke-linecap="round"><path d="M40 28H376"/><path d="M69 28V60M197 28V60M326 28V60M69 130V150M197 130V150M326 130V150M197 222V240"/></g>';
+  if(zone>0 && running){
+    var i=zone-1, p='';
+    if(i<3) p='M40 28H'+cols[i]+'V60'; else if(i<6) p='M40 28H'+cols[i-3]+'V150'; else p='M40 28H197V240';
+    o+='<path d="'+p+'" stroke="#3dff8a" stroke-width="5" fill="none" stroke-linecap="round" style="filter:drop-shadow(0 0 4px var(--accent))"/>';
+  }
+  if(bw) o+='<path d="M40 28H376" stroke="#1fd0ff" stroke-width="5" fill="none" stroke-linecap="round" style="filter:drop-shadow(0 0 4px #1fd0ff)"/>';
+  var pOn=(running||bw)&&online;
+  o+='<rect x="0" y="14" width="40" height="28" rx="7" fill="'+(pOn?'#1a8f4d':(online?'#14305f':'#5a1a1a'))+'" stroke="'+(pOn?'#58ff95':(online?'#2b57b8':'#ff7b7b'))+'"/><text x="20" y="32" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">PUMP</text>';
+  for(var k=0;k<pos.length;k++){
+    var x=pos[k][0],y=pos[k][1],w=pos[k][2],h=pos[k][3], on=(zone===k+1&&running);
+    var hidden=(zoneEnabled[k]!==true);
+    var name=String(zoneLabels[k]||('Zone '+(k+1))); if(name.length>11) name=name.slice(0,10)+'…'; name=name.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+    o+='<g opacity="'+(hidden?'.38':'1')+'"><rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="12" fill="'+(on?'#0d4a2b':'#0b1d45')+'" stroke="'+(on?'#3dff8a':'#2b57b8')+'" stroke-width="'+(on?2:1.2)+'"'+(on?' style="filter:drop-shadow(0 0 8px var(--accent))"':'')+'/>';
+    var nl=(h>56)?4:3;
+    for(var r=0;r<nl;r++){ var ry=y+26+r*8; o+='<line x1="'+(x+10)+'" x2="'+(x+w-10)+'" y1="'+ry+'" y2="'+ry+'" stroke="'+(on?'#58ff95':'#244d99')+'" stroke-width="2.4" stroke-linecap="round"'+(on?' stroke-dasharray="5 4"':'')+'/>'; }
+    o+='<text x="'+(x+10)+'" y="'+(y+17)+'" font-size="10.5" font-weight="700" fill="'+(on?'#c4f0d4':'#dbe6ff')+'">'+name+'</text>';
+    o+='<circle cx="'+(x+w/2)+'" cy="'+(y-2)+'" r="6" fill="'+(on?'#3dff8a':'#16336b')+'" stroke="'+(on?'#fff':'#3a64c0')+'" stroke-width="1.4"/>';
+    if(on){
+      [[0.3,0],[0.55,0.6],[0.75,1.2]].forEach(function(d){
+        var dx=x+w*d[0];
+        o+='<path d="M0 -6c-3 5-5 7-5 10a5 5 0 0010 0c0-3-2-5-5-10z" fill="#8fe3ff" style="filter:drop-shadow(0 0 3px #6cd8ff)"><animateTransform attributeName="transform" type="translate" values="'+dx+' '+(y+26)+';'+dx+' '+(y+h-8)+'" dur="1.6s" begin="'+d[1]+'s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0" dur="1.6s" begin="'+d[1]+'s" repeatCount="indefinite"/></path>';
+      });
+    }
+    o+='</g>';
+  }
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Farm map">'+o+'</svg>';
+}
+
+function buildRuns(sys, nowSec){
+  var now=new Date(nowSec*1000), todayMask=dayVals[now.getDay()];
+  var pctB=(sys.waterBudgetPercent>0)?sys.waterBudgetPercent:100;
+  var runs=[];
+  for(var s=0;s<3;s++){
+    var sched=localSchedules['slot_'+s];
+    if(!sched||!sched.active||!sched.zones) continue;
+    if((sched.days & todayMask)===0) continue;
+    var starts=(sched.starts&&sched.starts.length)?sched.starts:(sched.hour!==undefined?[{hour:sched.hour,minute:sched.minute}]:[]);
+    starts.forEach(function(st){
+      if(!st) return;
+      var cursor=(st.hour||0)*3600+(st.minute||0)*60, segs=[], startSec=cursor;
+      for(var z=0;z<ZONE_COUNT;z++){
+        var zo=sched.zones[z]; if(!zo||!(zo.waterMins>0)) continue;
+        var dur=Math.max(60,Math.round(zo.waterMins*60*pctB/100));
+        segs.push({z:z,s:cursor,e:cursor+dur}); cursor+=dur;
+      }
+      if(segs.length) runs.push({start:startSec,end:cursor,segs:segs});
+    });
+  }
+  runs.sort(function(a,b){return a.start-b.start;});
+  return runs;
+}
+
+function renderTimeline(sys,nowSec){
+  var runs=buildRuns(sys,nowSec);
+  var d=new Date(nowSec*1000), sod=d.getHours()*3600+d.getMinutes()*60+d.getSeconds();
+  var lab=document.getElementById('tl-label'), box=document.getElementById('today-timeline');
+  if(!runs.length){
+    var k='empty'; if(k!==tlKey){ tlKey=k; box.innerHTML='<div class="tl-empty">No scheduled runs today</div>'; lab.innerText='NONE TODAY'; }
+    return;
+  }
+  var focus=null;
+  for(var i=0;i<runs.length;i++){ if(sod>=runs[i].start && sod<=runs[i].end){ focus=runs[i]; break; } }
+  if(!focus){ for(var j=0;j<runs.length;j++){ if(runs[j].end>sod){ focus=runs[j]; break; } } }
+  if(!focus) focus=runs[runs.length-1];
+  var span=focus.end-focus.start;
+  var curIdx=-1; focus.segs.forEach(function(g,ix){ if(sod>=g.s&&sod<g.e) curIdx=ix; });
+  var html='<div class="tl-bar">';
+  focus.segs.forEach(function(g,ix){
+    var left=((g.s-focus.start)/span*100), w=((g.e-g.s)/span*100);
+    var cls=(ix===curIdx)?'now':(g.e<=sod?'done':'');
+    html+='<div class="tl-seg '+cls+'" style="left:'+left.toFixed(2)+'%;width:'+w.toFixed(2)+'%" title="'+String(zoneLabels[g.z]).replace(/"/g,'')+'">'+(w>9?String(zoneLabels[g.z]||'').slice(0,Math.max(2,Math.floor(w/1.6))):'')+'</div>';
+  });
+  if(sod>=focus.start && sod<=focus.end) html+='<div class="tl-now" style="left:'+((sod-focus.start)/span*100).toFixed(2)+'%"></div>';
+  html+='</div><div class="tl-axis"><span>'+fmtSecOfDay(focus.start)+'</span><span>'+fmtSecOfDay(focus.start+Math.round(span/2))+'</span><span>'+fmtSecOfDay(focus.end)+'</span></div>';
+  var label=fmtSecOfDay(focus.start)+' run · '+focus.segs.length+' zone'+(focus.segs.length>1?'s':'')+(runs.length>1?(' · '+runs.length+' runs today'):'');
+  var key=html+label; if(key!==tlKey){ tlKey=key; box.innerHTML=html; lab.innerText=label.toUpperCase(); }
+}
+
+function polar(cx,cy,r,deg){ var a=deg*Math.PI/180; return [cx+r*Math.cos(a), cy-r*Math.sin(a)]; }
+function arcPath(cx,cy,r,a1,a2){ var p1=polar(cx,cy,r,a1), p2_=polar(cx,cy,r,a2); return 'M'+p1[0].toFixed(1)+' '+p1[1].toFixed(1)+' A'+r+' '+r+' 0 0 1 '+p2_[0].toFixed(1)+' '+p2_[1].toFixed(1); }
+function renderGauge(sys,isOnline){
+  var box=document.getElementById('volt-gauge'); if(!box) return;
+  var mc=sys.motorConfig||{}; var minV=mc.minV>0?mc.minV:190, maxV=mc.maxV>0?mc.maxV:250;
+  var v=null;
+  var sv=(sys.voltage!==undefined?sys.voltage:sys.voltageRY);
+  if(isOnline && sv>=0) v=sv;
+  var key=[minV,maxV,v===null?'x':Math.round(v)].join('|'); if(key===gaugeKey) return; gaugeKey=key;
+  var lo=minV-70, hi=maxV+70, rng=hi-lo, cx=100, cy=92, r=70;
+  function ang(val){ return 180-Math.max(0,Math.min(1,(val-lo)/rng))*180; }
+  var edge=(maxV-minV)*0.08;
+  var bands=[[lo,minV,'#ff5a5a'],[minV,minV+edge,'#ffbd59'],[minV+edge,maxV-edge,'#2fe27a'],[maxV-edge,maxV,'#ffbd59'],[maxV,hi,'#ff5a5a']];
+  var svg='<svg viewBox="0 0 200 112">';
+  bands.forEach(function(b){ svg+='<path d="'+arcPath(cx,cy,r,ang(b[0]),ang(b[1]))+'" stroke="'+b[2]+'" stroke-width="12" fill="none"/>'; });
+  var state='NO DATA', col='var(--faint)';
+  if(v!==null){
+    var a=ang(v), tip=polar(cx,cy,58,a);
+    svg+='<line x1="'+cx+'" y1="'+cy+'" x2="'+tip[0].toFixed(1)+'" y2="'+tip[1].toFixed(1)+'" stroke="#fff" stroke-width="3" stroke-linecap="round" style="filter:drop-shadow(0 0 3px #fff)"/><circle cx="'+cx+'" cy="'+cy+'" r="6" fill="#fff"/>';
+    svg+='<text x="'+cx+'" y="'+(cy+17)+'" text-anchor="middle" font-size="15" font-weight="700" fill="var(--ink)" font-family="JetBrains Mono,monospace">'+Math.round(v)+' V</text>';
+    if(v<minV||v>maxV){ state='OUT OF RANGE'; col='#ff5a5a'; } else if(v<minV+edge||v>maxV-edge){ state='NEAR LIMIT'; col='#ffbd59'; } else { state='SAFE'; col='#2fe27a'; }
+  } else {
+    svg+='<circle cx="'+cx+'" cy="'+cy+'" r="6" fill="#6f8cc0"/><text x="'+cx+'" y="'+(cy+17)+'" text-anchor="middle" font-size="13" fill="var(--faint)">-- V</text>';
+  }
+  svg+='<text x="22" y="108" font-size="8" fill="var(--faint)">'+Math.round(minV)+'</text><text x="162" y="108" font-size="8" fill="var(--faint)">'+Math.round(maxV)+'</text></svg>';
+  box.innerHTML=svg+'<div class="gauge-side"><b style="color:'+col+'">'+state+'</b><span><i class="gdot" style="background:#2fe27a"></i>Safe</span><br><span><i class="gdot" style="background:#ffbd59"></i>Near limit</span><br><span><i class="gdot" style="background:#ff5a5a"></i>Out of range</span><br>Limits '+Math.round(minV)+'–'+Math.round(maxV)+' V</div>';
+}
+
+function renderFaults(sys,isOnline){
+  var items=[];
+  if(!isOnline){
+    items.push({bad:true,t:'Controller offline',s:'No heartbeat from the master for over 25 s. Schedules and protection keep running on the controller itself.'});
+  } else {
+    if(sys.emergencyStop===true){
+      var code=sys.lastTripReason||0, why='Manual emergency stop.';
+      if(code===1) why='Voltage out of safe bounds.'; if(code===2) why='Dry run — check the water source.'; if(code===3) why='Overload — motor may be jammed.'; if(code===4) why='Power monitor disconnected.'; if(code===5) why='PZEM meter not responding.'; if(code===6) why='No supply voltage detected.';
+      items.push({bad:true,t:'Emergency stop active',s:why+' Pumps and valves are locked until you clear this.',btn:'Clear',fn:'clearEmergencyStop()'});
+    } else if(currentInterlockReason>0){
+      var nm={1:'Voltage out of bounds',2:'Dry run detected',3:'Overload detected',4:'Sensor fault',5:'PZEM meter not responding (power lost?)',6:'No supply voltage'}[currentInterlockReason]||'Hardware interlock';
+      var ar=sys.autoResumeEnabled===true;
+      items.push({bad:true,t:'Interlock: '+nm,s:ar?'Time-resume ON — timers are paused and the remaining time runs again once power is stable.':'Time-resume OFF — running timers were cancelled.'});
+    }
+  }
+  var key=JSON.stringify(items); if(key===faultKey) return; faultKey=key;
+  var fb=document.getElementById('fault-banner');
+  fb.innerHTML=items.map(function(it){
+    return '<div class="fb'+(it.bad?'':' warn')+'"><div class="t"><i class="fa-solid fa-triangle-exclamation"></i>'+it.t+'</div><div class="s">'+it.s+'</div>'+(it.btn?'<button onclick="'+it.fn+'">'+it.btn+'</button>':'')+'</div>';
+  }).join('');
+}
+
+function enhanceTick(){
+  var sys=currentSysState||{}; var nowSec=Math.floor(Date.now()/1000);
+  try{ renderTimeline(sys,nowSec); }catch(e0){ console.warn('timeline',e0); var tb=document.getElementById('today-timeline'); if(tb) tb.innerHTML='<div class="tl-empty">Timeline unavailable</div>'; }
+  var isOnline=(nowSec-(sys.heartbeat||0))<25;
+  var activeIrr=sys.activeIrrZone||0, manIrr=sys.manualIrrZone||0;
+  var zone=activeIrr>0?activeIrr:(manIrr>0?manIrr:0);
+  var running=(zone>0 && sys.pump1Active===true) || sys.isBackwashActive===true;
+  var bwOn=sys.isBackwashActive===true;
+  var key=[zone,running?1:0,bwOn?1:0,isOnline?1:0,JSON.stringify(zoneLabels),JSON.stringify(zoneEnabled)].join('|');
+  if(key!==fieldKey){ fieldKey=key; document.getElementById('field-svg').innerHTML=mapSVG(zone,running&&!bwOn,bwOn,isOnline); }
+  var chip=document.getElementById('field-chip');
+  if(!isOnline){ chip.className='field-chip idle'; chip.innerHTML='<i class="fa-solid fa-plug-circle-xmark"></i> Controller offline'; }
+  else if(sys.isBackwashActive===true){ chip.className='field-chip'; chip.innerHTML='<i class="fa-solid fa-recycle"></i> Backwash running'; }
+  else if(zone>0){ chip.className='field-chip'; chip.innerHTML='<i class="fa-solid fa-droplet"></i> ZONE '+zone+' · '+String(zoneLabels[zone-1]||'').replace(/</g,'&lt;'); }
+  else { chip.className='field-chip idle'; chip.innerHTML='<i class="fa-solid fa-leaf"></i> All zones idle'; }
+  var wt=document.getElementById('weather-temp'); 
+  document.getElementById('field-wx').innerText=(wt?wt.innerText:'--')+' · '+fmt12(new Date());
+  try{ renderGauge(sys,isOnline); }catch(e1){ console.warn('gauge',e1); }
+  try{ renderFaults(sys,isOnline); }catch(e2){ console.warn('faults',e2); }
+}
+</script>
+<script>
+/* PWA: service worker (ഇൻസ്റ്റാൾ ചെയ്യാൻ Chrome-ന് ആവശ്യം) */
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(e){ console.warn('SW register failed', e); }); });
+}
+</script>
+</body>
+</html>
